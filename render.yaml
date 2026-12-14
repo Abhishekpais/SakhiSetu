@@ -29,3 +29,9 @@ services:
         sync: false
       - key: FREJUN_FROM_NUMBER
         sync: false
+      - key: SMS_GATEWAY_URL
+        sync: false
+      - key: SMS_GATEWAY_USER
+        sync: false
+      - key: SMS_GATEWAY_PASS
+        sync: false
