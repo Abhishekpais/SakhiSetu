@@ -299,7 +299,7 @@ const OPS_TABS: TabSpec[] = [
     actionId: "open_integrations",
     labelKey: "nav.ops.integrations",
     path: "/ops/integrations",
-    match: /integration|razorpay|sms|twilio|sarvam/i,
+    match: /integration|razorpay|sms|sarvam/i,
   },
   {
     actionId: "open_audit",

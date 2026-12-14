@@ -9,12 +9,12 @@ import { hashPin, generateTemporaryPin } from "@/lib/pin";
 import { approveRequest, requestPinReset, requestPolicyChange } from "@/lib/services/resets";
 import { requestOpsRuling } from "@/lib/services/disputes";
 import { confirmPayout } from "@/lib/services/money";
-import { exotel } from "@/integrations/exotel";
+import { initiateSelfHostedIvrCall } from "@/integrations/selfhosted-ivr";
 import { speech } from "@/integrations/sarvam";
 import { payments } from "@/integrations/razorpay";
 import { payouts } from "@/integrations/razorpayx";
 import { companionModel } from "@/integrations/companion";
-import { hasTwilioSms } from "@/integrations/twilio";
+import { hasSmsGate } from "@/integrations/smsgate";
 import { audit } from "@/lib/audit";
 
 export async function requestResetAction(formData: FormData): Promise<void> {
@@ -130,9 +130,13 @@ export async function onboardLeaderAction(formData: FormData): Promise<void> {
         },
       },
     });
-    const call = await exotel().placeCall({ to: phone, flow: "RESET_PIN", refId: user_.id, vars: { tempPin: temporary, digits: "6" } });
+    const call = await initiateSelfHostedIvrCall({
+      phone,
+      promptText: `Your temporary SakhiSetu PIN is ${temporary.split("").join(" ")}.`,
+    });
+    const callData = (call.data ?? {}) as { id?: string; callId?: string };
     await db.pinReset.create({
-      data: { userId: user_.id, requestedById: user.id, callRef: call.callId, status: "CALLED", completedAt: new Date() },
+      data: { userId: user_.id, requestedById: user.id, callRef: callData.id ?? callData.callId ?? `pin-${Date.now()}`, status: "CALLED", completedAt: new Date() },
     });
     await db.shg.update({ where: { id: shgId }, data: { activeMembers: { increment: 1 } } });
     await audit(user, "LEADER_ONBOARDED", "user", user_.id, { loginId });
@@ -199,12 +203,9 @@ export async function testIntegrationAction(formData: FormData): Promise<void> {
   const provider = String(formData.get("provider") ?? "");
   let target: string;
   try {
-    if (provider === "exotel") {
-      await exotel().placeCall({ to: "9000000000", flow: "CONFIRM_TASK", refId: "console-test", vars: {} });
-    } else if (provider === "twilio") {
-      // A console test must not send a real SMS; it only proves configuration.
-      if (!hasTwilioSms())
-        throw new Error("BLOCKED:add TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and a sender number or Messaging Service");
+    if (provider === "smsgate") {
+      if (!hasSmsGate())
+        throw new Error("BLOCKED:add SMS_GATEWAY_URL, SMS_GATEWAY_USER and SMS_GATEWAY_PASS");
     } else if (provider === "sarvam") {
       await speech().synthesize({ text: "SakhiSetu test", locale: "kn" });
     } else if (provider === "razorpay") {

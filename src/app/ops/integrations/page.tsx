@@ -2,8 +2,7 @@ import { FlashNote } from "@/components/FlashNote";
 import { Badge, Card, Table } from "@/components/ui";
 import { getLocale, t } from "@/lib/i18n";
 import { requireRole } from "@/lib/auth";
-import { hasExotel } from "@/integrations/exotel";
-import { hasTwilioSms } from "@/integrations/twilio";
+import { hasSmsGate } from "@/integrations/smsgate";
 import { hasSarvam } from "@/integrations/sarvam";
 import { hasRazorpay } from "@/integrations/razorpay";
 import { hasRazorpayX } from "@/integrations/razorpayx";
@@ -20,8 +19,7 @@ export default async function OpsIntegrationsPage({
   const sp = await searchParams;
 
   const providers = [
-    { slug: "exotel", name: "Exotel Voice", env: "EXOTEL_EXOPHONE", live: hasExotel() },
-    { slug: "twilio", name: "Twilio SMS", env: "TWILIO_ACCOUNT_SID", live: hasTwilioSms() },
+    { slug: "smsgate", name: "Android SMSGate", env: "SMS_GATEWAY_URL", live: hasSmsGate() },
     { slug: "sarvam", name: "Sarvam AI speech", env: "SARVAM_API_KEY", live: hasSarvam() },
     { slug: "razorpay", name: "Razorpay Payments", env: "RAZORPAY_KEY_ID", live: hasRazorpay() },
     { slug: "razorpayx", name: "RazorpayX Payouts", env: "RAZORPAYX_ACCOUNT_NUMBER", live: hasRazorpayX() },

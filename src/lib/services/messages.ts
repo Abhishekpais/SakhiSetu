@@ -1,8 +1,7 @@
 import { audit } from "../audit";
 import { db } from "../db";
 import type { AuthUser } from "../session";
-import { hasSmsGate, smsGateSms } from "@/integrations/smsgate";
-import { twilioSms } from "@/integrations/twilio";
+import { smsGateSms } from "@/integrations/smsgate";
 
 const MAX_BODY = 480;
 
@@ -32,7 +31,7 @@ export async function sendMemberMessages(input: {
   if (members.length !== ids.length) throw new Error("NOT_FOUND");
   if (members.some((member) => !member.phone)) throw new Error("PHONE_MISSING");
 
-  const provider = hasSmsGate() ? smsGateSms() : twilioSms();
+  const provider = smsGateSms();
   const results = await Promise.allSettled(
     members.map((member) => provider.sendSms({ to: member.phone, body })),
   );

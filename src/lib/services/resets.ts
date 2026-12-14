@@ -1,4 +1,4 @@
-import { exotel } from "@/integrations/exotel";
+import { initiateSelfHostedIvrCall } from "@/integrations/selfhosted-ivr";
 import { audit } from "../audit";
 import { db } from "../db";
 import { generateTemporaryPin, hashPin } from "../pin";
@@ -20,12 +20,12 @@ async function performReset(targetUserId: string, triggerId: string) {
   const to = target.member?.phone ?? target.phone ?? "";
   if (!to) throw new Error("PHONE_MISSING");
 
-  const call = await exotel().placeCall({
-    to,
-    flow: "RESET_PIN",
-    refId: target.id,
-    vars: { tempPin: temporary, digits: String(length) },
+  const call = await initiateSelfHostedIvrCall({
+    phone: to,
+    promptText: `Your temporary SakhiSetu PIN is ${temporary.split("").join(" ")}. Please change it after signing in.`,
   });
+  const callData = (call.data ?? {}) as { id?: string; callId?: string };
+  const callRef = callData.id ?? callData.callId ?? `pin-reset-${Date.now()}`;
 
   await db.$transaction([
     db.user.update({
@@ -43,15 +43,15 @@ async function performReset(targetUserId: string, triggerId: string) {
         userId: target.id,
         requestedById: triggerId,
         channel: "VOICE_CALL",
-        callRef: call.callId,
+        callRef,
         status: "CALLED",
         completedAt: new Date(),
       },
     }),
   ]);
 
-  await audit(null, "PIN_RESET_CALLED", "user", target.id, { callRef: call.callId, triggerId });
-  return { callRef: call.callId };
+  await audit(null, "PIN_RESET_CALLED", "user", target.id, { callRef, triggerId });
+  return { callRef };
 }
 
 export async function requestPinReset(targetUserId: string, actor: AuthUser): Promise<{ needsSecondApproval: boolean; callRef?: string }> {

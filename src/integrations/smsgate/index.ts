@@ -1,4 +1,7 @@
-import type { SmsAdapter } from "@/integrations/twilio";
+export type SmsAdapter = {
+  mode: "live" | "mock";
+  sendSms(input: { to: string; body: string }): Promise<{ messageId: string }>;
+};
 
 const SEND_TIMEOUT_MS = 10_000;
 
@@ -83,6 +86,14 @@ export async function sendViaSmsGate(input: {
 
 /** SmsAdapter wrapper so existing leader messaging services can use SMSGate. */
 export function smsGateSms(): SmsAdapter {
+  if (!hasSmsGate()) {
+    return {
+      mode: "mock",
+      async sendSms() {
+        return { messageId: `mock-sms-${Date.now()}` };
+      },
+    };
+  }
   return {
     mode: "live",
     async sendSms(input) {

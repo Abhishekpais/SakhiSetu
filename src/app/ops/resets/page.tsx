@@ -4,7 +4,6 @@ import { db } from "@/lib/db";
 import { getLocale, t } from "@/lib/i18n";
 import { requireRole } from "@/lib/auth";
 import { approveAction, requestResetAction } from "@/app/actions/ops";
-import { mockCalls } from "@/integrations/exotel/mock";
 
 export default async function OpsResetsPage({
   searchParams,
@@ -95,11 +94,6 @@ export default async function OpsResetsPage({
           {resets.map((reset) => (
             <li key={reset.id}>
               {reset.channel} · {reset.status} · {reset.callRef}
-            </li>
-          ))}
-          {mockCalls().slice(0, 5).map((call) => (
-            <li key={call.callId}>
-              mock · {call.flow} · {call.callId}
             </li>
           ))}
         </ul>

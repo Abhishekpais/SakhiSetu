@@ -8,7 +8,6 @@ import { errorCode } from "@/lib/flash";
 import { companionModel } from "@/integrations/companion";
 import { initiateFrejunCall } from "@/integrations/frejun";
 import { hasSmsGate, sendViaSmsGate } from "@/integrations/smsgate";
-import { twilioSms } from "@/integrations/twilio";
 import {
   detectInputLanguage,
   extractOrderCode,
@@ -204,22 +203,11 @@ async function runSakhiAction(
       }
 
       let delivered = 0;
-      const twilio = twilioSms();
       const viaGateway = hasSmsGate();
-      const viaTwilio = !viaGateway && twilio.mode === "live";
       if (viaGateway) {
         for (const phone of phones) {
           try {
             await sendViaSmsGate({ phone, message: body });
-            delivered += 1;
-          } catch {
-            // continue to remaining recipients
-          }
-        }
-      } else if (viaTwilio) {
-        for (const phone of phones) {
-          try {
-            await twilio.sendSms({ to: phone, body });
             delivered += 1;
           } catch {
             // continue to remaining recipients
@@ -233,16 +221,14 @@ async function runSakhiAction(
         recipientCount: phones.length,
         delivered,
         viaGateway,
-        viaTwilio,
       });
 
       const names = (parsed.recipientNames ?? []).slice(0, 4).join(", ");
       const more = (parsed.recipientNames?.length ?? 0) > 4 ? ` +${parsed.recipientNames.length - 4} more` : "";
       return {
-        text:
-          viaGateway || viaTwilio
-            ? `Sent SMS to ${delivered}/${phones.length} member(s) (${names}${more}): "${body}"`
-            : `Queued SMS for ${phones.length} member(s) (${names}${more}): "${body}" (SMS gateway offline — logged in audit).`,
+        text: viaGateway
+          ? `Sent SMS to ${delivered}/${phones.length} member(s) (${names}${more}): "${body}"`
+          : `Queued SMS for ${phones.length} member(s) (${names}${more}): "${body}" (SMS gateway offline — logged in audit).`,
         action: {
           kind: "done",
           label: t(locale, "nav.leader.messages"),
