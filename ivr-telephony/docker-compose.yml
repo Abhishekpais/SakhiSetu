@@ -1,0 +1,58 @@
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: ivr-redis
+    network_mode: host
+    command: ["redis-server", "--port", "6379", "--appendonly", "yes"]
+    restart: unless-stopped
+
+  livekit:
+    image: livekit/livekit-server:latest
+    container_name: ivr-livekit
+    network_mode: host
+    depends_on:
+      - redis
+    command:
+      - "--dev"
+      - "--bind"
+      - "0.0.0.0"
+      - "--port"
+      - "7880"
+      - "--redis-host"
+      - "127.0.0.1:6379"
+    environment:
+      LIVEKIT_KEYS: "devkey: secret"
+    restart: unless-stopped
+
+  livekit-sip:
+    image: livekit/sip:latest
+    container_name: ivr-livekit-sip
+    network_mode: host
+    depends_on:
+      - livekit
+      - redis
+    environment:
+      SIP_CONFIG_BODY: |
+        api_key: devkey
+        api_secret: secret
+        ws_url: ws://127.0.0.1:7880
+        redis:
+          address: 127.0.0.1:6379
+        sip_port: 5060
+        rtp_port: 10000-15000
+        use_external_ip: false
+        logging:
+          level: info
+    restart: unless-stopped
+
+  freeswitch:
+    image: safarov/freeswitch:latest
+    container_name: ivr-freeswitch
+    network_mode: host
+    volumes:
+      - ./freeswitch/conf/vars.xml:/etc/freeswitch/vars.xml:ro
+      - ./freeswitch/conf/autoload_configs/switch.conf.xml:/etc/freeswitch/autoload_configs/switch.conf.xml:ro
+      - ./freeswitch/conf/sip_profiles/external/livekit.xml:/etc/freeswitch/sip_profiles/external/livekit.xml:ro
+      - ./freeswitch/conf/directory/default/1001.xml:/etc/freeswitch/directory/default/1001.xml:ro
+      - ./freeswitch/conf/dialplan/default.xml:/etc/freeswitch/dialplan/default.xml:ro
+    restart: unless-stopped

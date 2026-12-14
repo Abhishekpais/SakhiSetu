@@ -1,0 +1,22 @@
+-- AlterTable
+ALTER TABLE "Invoice" ADD COLUMN     "labourPaise" INTEGER NOT NULL DEFAULT 0,
+ADD COLUMN     "marginPaise" INTEGER NOT NULL DEFAULT 0,
+ADD COLUMN     "materialPaise" INTEGER NOT NULL DEFAULT 0,
+ADD COLUMN     "productPaise" INTEGER NOT NULL DEFAULT 0,
+ADD COLUMN     "transportPaise" INTEGER NOT NULL DEFAULT 0;
+
+-- AlterTable
+ALTER TABLE "Order" ADD COLUMN     "buyerRating" INTEGER,
+ADD COLUMN     "sampleFeedback" TEXT,
+ADD COLUMN     "sampleRejectReason" TEXT,
+ADD COLUMN     "sampleSentAt" TIMESTAMP(3),
+ADD COLUMN     "sampleStatus" TEXT NOT NULL DEFAULT 'NOT_SENT',
+ADD COLUMN     "transportPaise" INTEGER NOT NULL DEFAULT 0;
+
+-- AlterTable
+ALTER TABLE "Quote" ADD COLUMN     "transportPaise" INTEGER NOT NULL DEFAULT 0;
+
+-- AlterTable
+ALTER TABLE "Shg" ADD COLUMN     "ratingCount" INTEGER NOT NULL DEFAULT 0,
+ADD COLUMN     "ratingSum" INTEGER NOT NULL DEFAULT 0,
+ADD COLUMN     "startedYear" INTEGER NOT NULL DEFAULT 2021;

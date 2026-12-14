@@ -1,0 +1,153 @@
+@import "tailwindcss";
+
+@theme {
+  /* Stitch: SakhiSetu — Warm Ledger Palette */
+  --color-paper: #fbf9f4;
+  --color-card: #ffffff;
+  --color-surface-low: #f5f3ee;
+  --color-surface-container: #f0eee9;
+  --color-surface-high: #eae8e3;
+  --color-surface-variant: #dce5df;
+
+  --color-ink: #1b1c19;
+  --color-muted: #404945;
+  --color-line: #c0c9c3;
+  --color-outline: #707974;
+
+  --color-teal: #003629;
+  --color-teal-dark: #1b4d3e;
+  --color-emerald: #006d3d;
+  --color-emerald-soft: #c2ffd2;
+  --color-marigold: #c59b27;
+  --color-gold-soft: #ffefd2;
+
+  --color-success: #006d3d;
+  --color-warning: #957200;
+  --color-danger: #ba1a1a;
+  --color-danger-soft: #ffdad6;
+
+  /* Radii */
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --radius-hero: 16px;
+  --radius-pill: 9999px;
+
+  /* Typography */
+  --font-sans: "Instrument Sans", "Noto Sans", "Noto Sans Kannada", "Noto Sans Devanagari",
+    "Noto Sans Tamil", "Noto Sans Telugu", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Manrope", "Instrument Sans", "Noto Sans", "Noto Sans Kannada",
+    "Noto Sans Devanagari", system-ui, sans-serif;
+  --font-mono: "Source Code Pro", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --spacing: 4px;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono {
+  font-family: var(--font-mono);
+}
+
+/* Members read at 18px for low-friction legibility on mobile. */
+[data-portal="member"] {
+  font-size: 18px;
+}
+
+.skip-link {
+  position: absolute;
+  left: -999px;
+  top: 0;
+  background: var(--color-teal);
+  color: #fff;
+  padding: 12px 16px;
+  z-index: 50;
+  border-radius: 0 0 8px 0;
+}
+
+.skip-link:focus {
+  left: 0;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-teal);
+  outline-offset: 2px;
+}
+
+button,
+a,
+input,
+select,
+textarea,
+[role="button"] {
+  font: inherit;
+  touch-action: manipulation;
+}
+
+button,
+[role="button"] {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  cursor: pointer;
+  transition: transform 40ms ease-out;
+}
+
+button:active:not(:disabled),
+[role="button"]:active {
+  transform: scale(0.96);
+}
+
+.material-symbols-outlined {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border-width: 0;
+}

@@ -1,0 +1,33 @@
+services:
+  - type: web
+    name: sakhisetu
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm run start:server
+    healthCheckPath: /login
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: PIN_PEPPER
+        generateValue: true
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
+      - key: NEXT_PUBLIC_COMPANION_LLM
+        value: "on"
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: FREJUN_API_KEY
+        sync: false
+      - key: FREJUN_FROM_NUMBER
+        sync: false

@@ -1,0 +1,23 @@
+node_modules/
+.next/
+out/
+build/
+coverage/
+
+# Local secrets and data
+.env
+.env.local
+.env.*.local
+prisma/dev.db
+prisma/dev.db-journal
+.pgdata/
+
+# Logs and OS files
+*.log
+.DS_Store
+Thumbs.db
+
+# Test artifacts
+test-results/
+playwright-report/
+.next-env.d.ts

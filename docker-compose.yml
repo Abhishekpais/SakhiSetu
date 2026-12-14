@@ -1,0 +1,21 @@
+# Local PostgreSQL only. No app container, no deployment target.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: sakhisetu
+      POSTGRES_PASSWORD: sakhisetu
+      POSTGRES_DB: sakhisetu
+    # 5434 on the host: a locally installed PostgreSQL usually owns 5432.
+    ports:
+      - "5434:5432"
+    volumes:
+      - sakhisetu-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sakhisetu"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  sakhisetu-db:

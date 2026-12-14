@@ -1,0 +1,588 @@
+// SakhiSetu data model.
+//
+// PostgreSQL is the target database (local server, or docker-compose.yml).
+// Enums are modelled as String columns with TS unions in src/lib/types.ts so the
+// schema stays portable between providers. Money is always integer paise.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String    @id @default(cuid())
+  role          String // MEMBER | LEADER | BUYER | OPS
+  loginId       String    @unique
+  pinHash       String
+  mustChangePin Boolean   @default(false)
+  failedCount   Int       @default(0)
+  lockedUntil   DateTime?
+  resetRequired Boolean   @default(false)
+  lastLoginAt   DateTime?
+  // Stored for every role so SMS and reset calls can reach leaders and buyers,
+  // not just members. Members also keep their number on Member for allocations.
+  phone         String?
+  phoneMasked   String?
+  createdAt     DateTime  @default(now())
+
+  member     Member?
+  buyer      Buyer?
+  opsStaff   OpsStaff?
+  sessions   Session[]
+  auditLogs  AuditLog[]
+}
+
+model Shg {
+  id            String   @id @default(cuid())
+  code          String   @unique // e.g. KA-0412
+  name          String
+  village       String
+  bankAccount       String // masked or full account number
+  bankIfsc          String
+  bankName          String   @default("")
+  bankAccountHolder String   @default("")
+  upiId             String   @default("")
+  activeMembers     Int      @default(0)
+  startedYear       Int      @default(2021)
+  ratingSum         Int      @default(0)
+  ratingCount       Int      @default(0)
+  createdAt         DateTime @default(now())
+
+  members       Member[]
+  orders        Order[]
+  ledgerEvents  LedgerEvent[]
+  minutes       Minute[]
+  deposits      ShgDeposit[]
+  payoutBatches PayoutBatch[]
+}
+
+model Member {
+  id            String   @id @default(cuid())
+  userId        String   @unique
+  shgId         String
+  memberNo      Int
+  name          String
+  phone         String // dialled by Exotel for keypad confirmation and reset calls
+  phoneMasked   String
+  phoneType     String   @default("SMARTPHONE") // SMARTPHONE | KEYPAD
+  pieceRateDesc String
+  active        Boolean  @default(true)
+  createdAt     DateTime @default(now())
+
+  user         User          @relation(fields: [userId], references: [id])
+  shg          Shg           @relation(fields: [shgId], references: [id])
+  allocations  Allocation[]
+  taskUpdates  TaskUpdate[]
+  handoffsOut  Handoff[]     @relation("handoffFrom")
+  handoffsIn   Handoff[]     @relation("handoffTo")
+  ballots      Ballot[]
+  paySlips          PaySlip[]
+  ledgerEvents      LedgerEvent[]
+  deposits          ShgDeposit[]
+  payoutBatchItems  PayoutBatchItem[]
+  payoutAdjustments PayoutAdjustment[]
+
+  @@unique([shgId, memberNo])
+}
+
+model ShgDeposit {
+  id          String   @id @default(cuid())
+  shgId       String
+  memberId    String
+  amountPaise Int
+  method      String   @default("UPI_QR") // UPI_QR | BANK_TRANSFER
+  reference   String
+  note        String?
+  createdAt   DateTime @default(now())
+
+  shg    Shg    @relation(fields: [shgId], references: [id])
+  member Member @relation(fields: [memberId], references: [id])
+}
+
+model Buyer {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  code      String   @unique // e.g. BUY-CRAFT-01
+  org       String
+  contact   String
+  createdAt DateTime @default(now())
+
+  user   User    @relation(fields: [userId], references: [id])
+  orders Order[]
+}
+
+model OpsStaff {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  code      String   @unique // e.g. OPS-01
+  name      String
+  approver  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+}
+
+model Order {
+  id             String    @id @default(cuid())
+  code           String    @unique
+  shgId          String
+  buyerId        String
+  title          String
+  category       String // GARMENTS | FOOD | HANDICRAFTS
+  units          Int
+  unitLabel      String
+  dueAt          DateTime
+  status         String // DRAFT..CLOSED (see src/lib/types.ts)
+  marginPct      Int       @default(20)
+  feePct         Int       @default(5)
+  pricePaise     Int       @default(0)
+  feePaise       Int       @default(0)
+  totalPaise     Int       @default(0)
+  transportPaise Int       @default(0)
+  sampleStatus   String    @default("NOT_SENT") // NOT_SENT | SENT | APPROVED | REJECTED
+  sampleSentAt   DateTime?
+  sampleFeedback String?
+  sampleRejectReason String?
+  buyerRating    Int?
+  advancePct     Int       @default(30)
+  requiresTwoThirds Boolean @default(false)
+  sampleApprovedAt DateTime?
+  deliveredAt    DateTime?
+  buyerApprovedDeliveryAt DateTime?
+  ivrYesVotes    Int       @default(0)
+  ivrNoVotes     Int       @default(0)
+  createdAt      DateTime  @default(now())
+
+  shg        Shg          @relation(fields: [shgId], references: [id])
+  buyer      Buyer        @relation(fields: [buyerId], references: [id])
+  quote      Quote?
+  vote       Vote?
+  invoice    Invoice?
+  allocations Allocation[]
+  taskUpdates TaskUpdate[]
+  handoffs   Handoff[]
+  qualityChecks QualityCheck[]
+  payments   Payment[]
+  payouts    Payout[]
+  disputes   Dispute[]
+  ledgerEvents LedgerEvent[]
+  minutes    Minute[]
+  paySlips   PaySlip[]
+  ivrVotes   IvrVote[]
+  messages   OrderMessage[]
+
+  @@index([shgId, createdAt])
+  @@index([buyerId, createdAt])
+  @@index([shgId, status])
+}
+
+model IvrVote {
+  id          String   @id @default(cuid())
+  orderId     String
+  callerPhone String
+  callId      String
+  answer      String // YES | NO
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  order Order @relation(fields: [orderId], references: [id])
+
+  @@unique([orderId, callerPhone])
+}
+
+model Quote {
+  id            String @id @default(cuid())
+  orderId       String @unique
+  materialPaise  Int
+  labourPaise    Int
+  transportPaise Int     @default(0)
+  marginPct      Int
+  marginPaise    Int
+  pricePaise    Int
+  feePct        Int
+  feePaise      Int
+  totalPaise    Int
+  formula       String
+  createdAt     DateTime @default(now())
+
+  order Order @relation(fields: [orderId], references: [id])
+}
+
+model Vote {
+  id               String   @id @default(cuid())
+  orderId          String   @unique
+  quorumPct        Int
+  requiresTwoThirds Boolean
+  opensAt          DateTime @default(now())
+  closesAt         DateTime
+  status           String   @default("OPEN") // OPEN | PASSED | REJECTED
+  closedAt         DateTime?
+  reason           String?
+
+  order   Order    @relation(fields: [orderId], references: [id])
+  ballots Ballot[]
+}
+
+model Ballot {
+  id        String   @id @default(cuid())
+  voteId    String
+  memberId  String
+  choice    String // YES | NO | ABSTAIN
+  createdAt DateTime @default(now())
+
+  vote   Vote   @relation(fields: [voteId], references: [id])
+  member Member @relation(fields: [memberId], references: [id])
+
+  @@unique([voteId, memberId])
+}
+
+model Allocation {
+  id        String   @id @default(cuid())
+  orderId   String
+  memberId  String
+  units     Int
+  why       String // one-line explanation shown to the leader
+  createdAt DateTime @default(now())
+
+  order  Order  @relation(fields: [orderId], references: [id])
+  member Member @relation(fields: [memberId], references: [id])
+
+  @@unique([orderId, memberId])
+}
+
+model TaskUpdate {
+  id              String    @id @default(cuid())
+  clientId        String    @unique // offline sync idempotency
+  orderId         String
+  memberId        String
+  units           Int
+  ratePaise       Int       @default(0) // snapshotted rate per unit at entry creation
+  status          String    @default("VERIFIED") // PENDING_QC | VERIFIED | REJECTED
+  note            String?
+  attachmentUrl   String?
+  reviewedBy      String?
+  reviewedAt      DateTime?
+  rejectionReason String?
+  disputeStatus   String? // OPEN | RESOLVED
+  disputeReason   String?
+  disputedAt      DateTime?
+  createdAt       DateTime  @default(now())
+
+  order  Order  @relation(fields: [orderId], references: [id])
+  member Member @relation(fields: [memberId], references: [id])
+
+  @@index([orderId, status])
+  @@index([memberId, status])
+}
+
+model Handoff {
+  id                String   @id @default(cuid())
+  orderId           String
+  fromMemberId      String
+  toMemberId        String
+  units             Int
+  reason            String?
+  status            String   @default("REQUESTED") // REQUESTED | ACCEPTED | DECLINED | VERIFIED
+  acceptedAt        DateTime?
+  verifiedAt        DateTime?
+  verifiedByUserId  String?
+  createdAt         DateTime @default(now())
+
+  order      Order  @relation(fields: [orderId], references: [id])
+  fromMember Member @relation("handoffFrom", fields: [fromMemberId], references: [id])
+  toMember   Member @relation("handoffTo", fields: [toMemberId], references: [id])
+}
+
+model QualityCheck {
+  id            String   @id @default(cuid())
+  orderId       String
+  memberId      String?
+  handoffId     String?
+  passed        Boolean
+  verifiedUnits Int
+  checklist     String // JSON: 10 boolean points
+  note          String?
+  checkedByUserId String
+  createdAt     DateTime @default(now())
+
+  order Order @relation(fields: [orderId], references: [id])
+}
+
+model Invoice {
+  id             String @id @default(cuid())
+  orderId        String @unique
+  subtotalPaise  Int // member work + margin, fee excluded
+  materialPaise  Int @default(0)
+  labourPaise    Int @default(0)
+  transportPaise Int @default(0)
+  marginPaise    Int @default(0)
+  productPaise   Int @default(0) // labour + margin
+  feePaise       Int // platform fee, added on top
+  totalPaise     Int
+  advancePaise   Int
+  balancePaise   Int
+  status         String @default("DRAFT") // DRAFT | ADVANCE_PAID | PAID
+
+  order    Order     @relation(fields: [orderId], references: [id])
+  payments Payment[]
+}
+
+model Payment {
+  id             String   @id @default(cuid())
+  invoiceId      String
+  orderId        String
+  kind           String // ADVANCE | BALANCE
+  amountPaise    Int
+  provider       String   @default("mock")
+  providerRef    String?
+  status         String   @default("CREATED") // CREATED | PAID | FAILED
+  idempotencyKey String   @unique
+  createdAt      DateTime @default(now())
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id])
+  order   Order   @relation(fields: [orderId], references: [id])
+
+  @@index([orderId, status])
+}
+
+model Payout {
+  id             String   @id @default(cuid())
+  orderId        String
+  amountPaise    Int
+  account        String
+  provider       String   @default("mock")
+  providerRef    String?
+  status         String   @default("CREATED") // CREATED | PROCESSING | PAID | FAILED
+  idempotencyKey String   @unique
+  attempts       Int      @default(0)
+  failureReason  String?
+  createdAt      DateTime @default(now())
+
+  order Order @relation(fields: [orderId], references: [id])
+}
+
+model PaySlip {
+  id            String   @id @default(cuid())
+  orderId       String
+  memberId      String
+  units         Int
+  ratePaise     Int
+  amountPaise   Int
+  status        String   @default("PENDING") // PENDING | PAID
+  createdAt     DateTime @default(now())
+
+  order  Order  @relation(fields: [orderId], references: [id])
+  member Member @relation(fields: [memberId], references: [id])
+
+  @@unique([orderId, memberId])
+}
+
+model LedgerEvent {
+  id          Int      @id @default(autoincrement())
+  shgId       String
+  orderId     String?
+  memberId    String?
+  kind        String // see LEDGER_KINDS
+  amountPaise Int // signed: credit positive, debit negative
+  memo        String
+  correctsId  Int? // append-only correction points at the event it corrects
+  createdBy   String? // userId
+  createdAt   DateTime @default(now())
+
+  shg    Shg     @relation(fields: [shgId], references: [id])
+  order  Order?  @relation(fields: [orderId], references: [id])
+  member Member? @relation(fields: [memberId], references: [id])
+
+  @@index([shgId, id])
+}
+
+model Dispute {
+  id            String   @id @default(cuid())
+  orderId       String
+  raisedByRole  String // LEADER | BUYER
+  raisedByUserId String
+  reason        String
+  status        String   @default("OPEN") // OPEN | LEADER_BUYER_WINDOW | OPS_RULING | RESOLVED
+  resolution    String?
+  opsUserId     String?
+  secondOpsUserId String?
+  openedAt      DateTime @default(now())
+  deadlineAt    DateTime
+  resolvedAt    DateTime?
+
+  order Order @relation(fields: [orderId], references: [id])
+}
+
+model Minute {
+  id          String   @id @default(cuid())
+  shgId       String
+  orderId     String?
+  text        String // what was read back to the group
+  spoken      Boolean  @default(false)
+  consent     Boolean  @default(true) // DPDP consent for spoken minutes
+  createdBy   String?
+  createdAt   DateTime @default(now())
+
+  shg   Shg    @relation(fields: [shgId], references: [id])
+  order Order? @relation(fields: [orderId], references: [id])
+}
+
+model VoiceScript {
+  id        String   @id @default(cuid())
+  key       String
+  locale    String
+  text      String
+  updatedAt DateTime @updatedAt
+
+  @@unique([key, locale])
+}
+
+model Approval {
+  id            String   @id @default(cuid())
+  kind          String // PIN_RESET | FEE_CHANGE | DISPUTE_RULING | POLICY_CHANGE
+  targetId      String
+  payload       String?
+  requestedById String
+  approvedById  String?
+  status        String   @default("REQUESTED") // REQUESTED | APPROVED | REJECTED
+  createdAt     DateTime @default(now())
+  decidedAt     DateTime?
+
+  @@unique([kind, targetId, requestedById])
+}
+
+model PinReset {
+  id            String   @id @default(cuid())
+  userId        String
+  requestedById String
+  channel       String   @default("VOICE_CALL")
+  callRef       String?
+  status        String   @default("CALL_QUEUED") // CALL_QUEUED | CALLED | COMPLETED
+  createdAt     DateTime @default(now())
+  completedAt   DateTime?
+}
+
+model Session {
+  id         String   @id @default(cuid())
+  userId     String
+  ip         String?
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+}
+
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  actorId   String?
+  actorRole String
+  action    String
+  target    String
+  targetId  String?
+  meta      String?
+  ip        String?
+  createdAt DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id])
+
+  @@index([createdAt])
+}
+
+model Policy {
+  id             String @id @default("singleton")
+  feePct         Int    @default(5)
+  quorumPct      Int    @default(60)
+  voteWindowHours Int   @default(24)
+  valueLimitPaise Int   @default(5000000) // ₹50,000
+  marginPct      Int    @default(20)
+  advanceMinPct  Int    @default(30)
+  advanceMaxPct  Int    @default(50)
+  updatedAt      DateTime @updatedAt
+}
+
+model WebhookEvent {
+  id         String   @id @default(cuid())
+  provider   String
+  externalId String
+  kind       String
+  status     String   @default("PROCESSED")
+  receivedAt DateTime @default(now())
+
+  @@unique([provider, externalId, kind])
+}
+
+
+model PayoutBatch {
+  id                  String    @id @default(cuid())
+  shgId               String
+  periodLabel         String
+  periodStart         DateTime
+  periodEnd           DateTime
+  status              String    @default("DRAFT") // DRAFT | FINALIZED
+  totalGrossPaise     Int       @default(0)
+  totalAdjPaise       Int       @default(0)
+  totalNetPaise       Int       @default(0)
+  availableFundsPaise Int       @default(0)
+  createdBy           String
+  finalizedBy         String?
+  finalizedAt         DateTime?
+  createdAt           DateTime  @default(now())
+
+  shg         Shg                @relation(fields: [shgId], references: [id])
+  items       PayoutBatchItem[]
+  adjustments PayoutAdjustment[]
+}
+
+model PayoutBatchItem {
+  id              String    @id @default(cuid())
+  batchId         String
+  memberId        String
+  units           Int
+  grossPaise      Int
+  adjustmentPaise Int       @default(0)
+  netPaise        Int
+  transferStatus  String    @default("PENDING") // PENDING | PAID | FAILED
+  utr             String?
+  paidAt          DateTime?
+  receiptUrl      String?
+  failureReason   String?
+  updatedAt       DateTime  @updatedAt
+
+  batch  PayoutBatch @relation(fields: [batchId], references: [id])
+  member Member      @relation(fields: [memberId], references: [id])
+
+  @@unique([batchId, memberId])
+}
+
+model PayoutAdjustment {
+  id           String   @id @default(cuid())
+  batchId      String
+  memberId     String
+  amountPaise  Int
+  reason       String
+  authorizedBy String
+  createdAt    DateTime @default(now())
+
+  batch  PayoutBatch @relation(fields: [batchId], references: [id])
+  member Member      @relation(fields: [memberId], references: [id])
+}
+
+model OrderMessage {
+  id         String   @id @default(cuid())
+  orderId    String
+  senderRole String   // BUYER | LEADER
+  senderName String
+  senderId   String
+  body       String
+  createdAt  DateTime @default(now())
+
+  order Order @relation(fields: [orderId], references: [id])
+
+  @@index([orderId, createdAt])
+}

@@ -1,0 +1,24 @@
+<include>
+  <!-- Host & Network -->
+  <X-PRE-PROCESS cmd="set" data="domain=127.0.0.1"/>
+  <X-PRE-PROCESS cmd="set" data="domain_name=$${domain}"/>
+  <X-PRE-PROCESS cmd="set" data="local_ip_v4=127.0.0.1"/>
+
+  <!-- Codecs (strictly OPUS, PCMU, PCMA) -->
+  <X-PRE-PROCESS cmd="set" data="global_codec_prefs=OPUS,PCMU,PCMA"/>
+  <X-PRE-PROCESS cmd="set" data="outbound_codec_prefs=OPUS,PCMU,PCMA"/>
+
+  <!-- SIP Ports (5060 reserved for LiveKit SIP Bridge) -->
+  <X-PRE-PROCESS cmd="set" data="internal_sip_port=5080"/>
+  <X-PRE-PROCESS cmd="set" data="external_sip_port=5090"/>
+  <X-PRE-PROCESS cmd="set" data="internal_tls_port=5081"/>
+  <X-PRE-PROCESS cmd="set" data="external_tls_port=5091"/>
+
+  <!-- Auth & RTP Defaults -->
+  <X-PRE-PROCESS cmd="set" data="internal_auth_calls=true"/>
+  <X-PRE-PROCESS cmd="set" data="external_auth_calls=false"/>
+  <X-PRE-PROCESS cmd="set" data="rtp_start_port=16384"/>
+  <X-PRE-PROCESS cmd="set" data="rtp_end_port=32768"/>
+  <X-PRE-PROCESS cmd="set" data="default_password=1234"/>
+  <X-PRE-PROCESS cmd="set" data="sound_prefix=$${sounds_dir}/en/us/callie"/>
+</include>
