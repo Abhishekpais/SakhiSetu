@@ -3,7 +3,7 @@ services:
     name: sakhisetu
     runtime: node
     plan: free
-    buildCommand: npm install --include=dev && NODE_OPTIONS="--max-old-space-size=448" npm run build
+    buildCommand: npm install --include=dev && NEXT_TELEMETRY_DISABLED=1 NODE_OPTIONS="--max-old-space-size=384" npm run build
     startCommand: NODE_ENV=production npm run start:server
     healthCheckPath: /login
     envVars:
