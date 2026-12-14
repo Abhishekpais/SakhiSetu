@@ -1,3 +1,5 @@
+import { toE164 } from "@/lib/phone";
+
 export type SmsAdapter = {
   mode: "live" | "mock";
   sendSms(input: { to: string; body: string }): Promise<{ messageId: string }>;
@@ -38,6 +40,7 @@ export async function sendViaSmsGate(input: {
     throw new Error("SMS_GATEWAY_NOT_CONFIGURED");
   }
 
+  const phone = toE164(input.phone);
   const auth = Buffer.from(`${c.user}:${c.pass}`).toString("base64");
   const payload: {
     textMessage: { text: string };
@@ -46,7 +49,7 @@ export async function sendViaSmsGate(input: {
     templateId?: string;
   } = {
     textMessage: { text: input.message },
-    phoneNumbers: [input.phone],
+    phoneNumbers: [phone],
   };
   if (input.simNumber !== undefined) {
     payload.simNumber = input.simNumber;
