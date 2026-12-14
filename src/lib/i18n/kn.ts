@@ -323,6 +323,7 @@ export const kn: Record<string, string> = {
   "status.CREATED": "ಸರದಿಯಲ್ಲಿ",
   "status.PROCESSING": "ಕಳುಹಿಸಲಾಗುತ್ತಿದೆ",
   "status.PAID": "ಪಾವತಿಯಾಗಿದೆ",
+  "status.PENDING": "ಬಾಕಿ ಇದೆ",
   "status.FAILED": "ವಿಫಲವಾಯಿತು",
   "bill.title": "ಈ ಬಿಲ್‌ನಲ್ಲಿ ಏನಿದೆ",
   "bill.product": "ಉತ್ಪನ್ನ ವೆಚ್ಚ (ತಯಾರಿಕೆ + ಗುಂಪಿನ ಮಾರ್ಜಿನ್)",

@@ -323,6 +323,7 @@ export const hi: Record<string, string> = {
   "status.CREATED": "कतार में",
   "status.PROCESSING": "भेजा जा रहा है",
   "status.PAID": "भुगतान हुआ",
+  "status.PENDING": "लंबित",
   "status.FAILED": "नाकाम",
   "bill.title": "इस बिल में क्या है",
   "bill.product": "उत्पाद लागत (बनाने का काम + समूह का मार्जिन)",

@@ -367,6 +367,7 @@ export const en: Record<string, string> = {
   "status.VERIFIED": "Verified",
   "status.OPEN": "Open",
   "status.RESOLVED": "Resolved",
+  "status.PENDING": "Pending",
   "status.CREATED": "queued",
   "status.PROCESSING": "being processed",
   "status.PAID": "paid",

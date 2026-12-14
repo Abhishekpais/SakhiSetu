@@ -216,6 +216,7 @@ export async function runPayout(orderId: string, pin: string, actor: AuthUser): 
         },
       });
 
+  let providerRef: string | null = null;
   try {
     const result = await adapter.createPayout({
       amountPaise,
@@ -225,6 +226,7 @@ export async function runPayout(orderId: string, pin: string, actor: AuthUser): 
       referenceId: order.code,
       narration: `SakhiSetu ${order.code}`,
     });
+    providerRef = result.providerRef;
 
     await db.payout.update({
       where: { id: payout.id },
@@ -250,6 +252,12 @@ export async function runPayout(orderId: string, pin: string, actor: AuthUser): 
   });
 
   await audit(actor, "PAYOUT_SENT", "order", orderId, { amountPaise, payoutId: payout.id, slips });
+
+  if (adapter.mode === "mock") {
+    await confirmPayout(payout.id, providerRef, "PAID", actor);
+    return { status: "PAID", blockers: [], payoutId: payout.id, slips };
+  }
+
   return { status: "PROCESSING", blockers: [], payoutId: payout.id, slips };
 }
 

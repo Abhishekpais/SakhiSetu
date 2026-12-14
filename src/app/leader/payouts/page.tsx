@@ -61,6 +61,7 @@ export default async function LeaderPayoutsPage({
           vote: true,
           payouts: true,
           invoice: true,
+          quote: true,
           taskUpdates: { where: { status: "VERIFIED" }, include: { member: true } },
         },
         orderBy: { createdAt: "desc" },
@@ -540,12 +541,13 @@ export default async function LeaderPayoutsPage({
                 });
               }
             }
+            const labourPoolPaise = order.quote?.labourPaise ?? order.pricePaise;
             const splits = Array.from(byMember.entries()).map(([memberId, info]) => ({
               memberId,
               ...info,
               sharePaise:
                 totalVerified > 0
-                  ? Math.round((order.pricePaise * info.units) / totalVerified)
+                  ? Math.round((labourPoolPaise * info.units) / totalVerified)
                   : 0,
             }));
 
