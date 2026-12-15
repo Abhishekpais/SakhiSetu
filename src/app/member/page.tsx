@@ -10,7 +10,16 @@ import { db } from "@/lib/db";
 import { getLocale, t } from "@/lib/i18n";
 import { formatRupees, speakAmount } from "@/lib/money";
 import { requireRole } from "@/lib/auth";
-import { submitUnitsAction } from "@/app/actions/member";
+import { submitUnitsAction, updateTrainingProgressAction } from "@/app/actions/member";
+import { formatDateIN } from "@/lib/date";
+import { getShgFinancialSummary } from "@/lib/services/finance";
+
+const TRAINING_MODULES = [
+  { key: "quality-control", title: "Quality Inspection & Finishing", category: "PRODUCTION" },
+  { key: "digital-bookkeeping", title: "Digital Bookkeeping & Earnings", category: "FINANCE" },
+  { key: "packaging-branding", title: "Packaging & Buyer Labelling", category: "MARKET" },
+  { key: "collective-voting", title: "SHG Governance & Voting Rights", category: "LEADERSHIP" },
+] as const;
 
 export default async function MemberTodayPage({
   searchParams,
@@ -23,7 +32,7 @@ export default async function MemberTodayPage({
 
   if (!user.memberId || !user.shgId) notFound();
 
-  const [member, allocations, slips, latestGroupOrder] = await Promise.all([
+  const [member, allocations, slips, latestGroupOrder, allVerifiedUpdates, savingsAgg, ballotsCount, trainings, groupMinutes, shgFinance] = await Promise.all([
     db.member.findUnique({ where: { id: user.memberId }, include: { shg: true } }),
     db.allocation.findMany({
       where: {
@@ -39,8 +48,31 @@ export default async function MemberTodayPage({
       where: { shgId: user.shgId, status: { not: "DRAFT" } },
       orderBy: { createdAt: "desc" },
     }),
+    db.taskUpdate.aggregate({
+      where: { memberId: user.memberId, status: "VERIFIED" },
+      _sum: { units: true },
+    }),
+    db.shgDeposit.aggregate({
+      where: { memberId: user.memberId },
+      _sum: { amountPaise: true },
+    }),
+    db.ballot.count({ where: { memberId: user.memberId } }),
+    db.memberTraining.findMany({ where: { memberId: user.memberId } }),
+    db.minute.findMany({
+      where: { shgId: user.shgId },
+      orderBy: { createdAt: "desc" },
+      take: 3,
+    }),
+    getShgFinancialSummary(user.shgId),
   ]);
   if (!member) notFound();
+
+  const totalCompletedUnits = allVerifiedUpdates._sum.units ?? 0;
+  const mySavingsPaise = savingsAgg._sum.amountPaise ?? 0;
+  const myContribution = shgFinance.memberContributions.find((c) => c.memberId === member.id);
+  const contributionSharePct = myContribution?.sharePct ?? 0;
+  const trainingMap = new Map(trainings.map((tr) => [tr.moduleKey, tr.status]));
+  const completedModules = TRAINING_MODULES.filter((m) => trainingMap.get(m.key) === "COMPLETED").length;
 
   const updates = allocations.length
     ? await db.taskUpdate.findMany({
@@ -171,6 +203,81 @@ export default async function MemberTodayPage({
         <Stat label={t(locale, "member.pay.estimated")} value={<Money paise={duePaise} />} note={speakAmount(duePaise, locale)} />
         <Stat label={t(locale, "member.today.paid")} value={<Money paise={paidPaise} />} />
       </div>
+
+      {/* Member Empowerment Overview */}
+      <Card
+        title="My Empowerment &amp; Progress"
+        subtitle="Your personal work, savings, group contribution, and skill training (visible only to you)"
+      >
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <Stat label="Completed Work" value={`${totalCompletedUnits} units`} />
+          <Stat label="Group Revenue Share" value={`${contributionSharePct}%`} />
+          <Stat label="My SHG Savings" value={<Money paise={mySavingsPaise} />} />
+          <Stat label="Votes &amp; Participation" value={`${ballotsCount} votes`} />
+        </div>
+
+        <div className="mt-4 rounded-[10px] border border-line bg-surface-low/50 p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="font-display text-sm font-bold text-ink">
+              Skill Training Progress ({completedModules}/{TRAINING_MODULES.length} completed)
+            </p>
+            <AudioButton
+              text={`You have completed ${totalCompletedUnits} units, contributed ${contributionSharePct} percent to group earnings, and finished ${completedModules} of ${TRAINING_MODULES.length} training modules.`}
+              locale={locale}
+              label={t(locale, "common.speak")}
+              compact
+            />
+          </div>
+          <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
+            {TRAINING_MODULES.map((mod) => {
+              const status = trainingMap.get(mod.key) ?? "NOT_STARTED";
+              const isDone = status === "COMPLETED";
+              return (
+                <form
+                  key={mod.key}
+                  action={updateTrainingProgressAction}
+                  className="flex items-center justify-between gap-2 rounded-[8px] border border-line bg-white p-2.5"
+                >
+                  <input type="hidden" name="moduleKey" value={mod.key} />
+                  <input type="hidden" name="title" value={mod.title} />
+                  <input type="hidden" name="category" value={mod.category} />
+                  <input type="hidden" name="status" value={isDone ? "IN_PROGRESS" : "COMPLETED"} />
+                  <div>
+                    <p className="text-xs font-bold text-ink">{mod.title}</p>
+                    <p className="text-[11px] text-muted">{isDone ? "✔ Completed" : "Pending"}</p>
+                  </div>
+                  <button
+                    type="submit"
+                    className={`rounded-[8px] px-2.5 py-1 text-xs font-semibold ${
+                      isDone
+                        ? "border border-success bg-[#eef6f0] text-success"
+                        : "border border-teal bg-teal text-white"
+                    }`}
+                  >
+                    {isDone ? "Done" : "Mark Done"}
+                  </button>
+                </form>
+              );
+            })}
+          </div>
+        </div>
+
+        {groupMinutes.length > 0 ? (
+          <div className="mt-3 rounded-[10px] border border-line bg-white p-3">
+            <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-muted">
+              Recent Group Meeting Decisions
+            </p>
+            <ul className="space-y-1.5 text-xs text-ink">
+              {groupMinutes.map((m) => (
+                <li key={m.id}>
+                  <span className="font-semibold">{m.title ?? "Group Meeting"}</span> (
+                  {formatDateIN(m.meetingDate ?? m.createdAt)}): {m.text}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </Card>
     </div>
   );
 }

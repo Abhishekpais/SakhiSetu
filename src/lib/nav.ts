@@ -16,6 +16,8 @@ export const NAV: Record<Role, NavItem[]> = {
   LEADER: [
     { href: "/leader", labelKey: "nav.leader.dashboard", icon: "dashboard" },
     { href: "/leader/orders", labelKey: "nav.leader.orders", icon: "inventory_2" },
+    { href: "/leader/products", labelKey: "nav.leader.products", icon: "category" },
+    { href: "/leader/procurement", labelKey: "nav.leader.procurement", icon: "shopping_cart" },
     { href: "/leader/update", labelKey: "nav.member.update", icon: "add_circle" },
     { href: "/leader/handoffs", labelKey: "nav.leader.handoffs", icon: "swap_horiz" },
     { href: "/leader/payouts", labelKey: "nav.leader.payouts", icon: "payments" },
@@ -26,7 +28,8 @@ export const NAV: Record<Role, NavItem[]> = {
   ],
   BUYER: [
     { href: "/buyer", labelKey: "nav.buyer.dashboard", icon: "dashboard" },
-    { href: "/buyer/groups", labelKey: "nav.buyer.groups", icon: "storefront" },
+    { href: "/buyer/marketplace", labelKey: "nav.buyer.marketplace", icon: "storefront" },
+    { href: "/buyer/groups", labelKey: "nav.buyer.groups", icon: "groups" },
     { href: "/buyer/esaras", labelKey: "nav.buyer.esaras", icon: "verified" },
     { href: "/buyer/new", labelKey: "nav.buyer.new", icon: "add_box" },
     { href: "/buyer/orders", labelKey: "nav.buyer.orders", icon: "inventory_2" },

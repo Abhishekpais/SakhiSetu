@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { sendSampleAction } from "@/app/actions/leader";
 import { Badge, Card, EmptyState, Table } from "@/components/ui";
+import { formatDateIN } from "@/lib/date";
 import { db } from "@/lib/db";
 import { getLocale, t } from "@/lib/i18n";
 import { requireRole } from "@/lib/auth";
@@ -20,9 +21,13 @@ export default async function LeaderOrdersPage({
 
   const orders = await db.order.findMany({
     where: { shgId: user.shgId },
-    include: { buyer: true },
+    include: {
+      buyer: true,
+      taskUpdates: { where: { status: "VERIFIED" }, select: { units: true } },
+    },
     orderBy: { createdAt: "desc" },
   });
+  const now = new Date();
 
   const openOrders = orders.filter((order) =>
     ["DRAFT", "SAMPLE_PENDING", "VOTING", "VOTE_PASSED"].includes(order.status),
@@ -115,7 +120,7 @@ export default async function LeaderOrdersPage({
           columns={[
             t(locale, "common.name"),
             t(locale, "common.buyer"),
-            t(locale, "common.units"),
+            "Progress & Due",
             t(locale, "common.total"),
             t(locale, "common.status"),
             t(locale, "leader.order.nextStep"),
@@ -123,6 +128,11 @@ export default async function LeaderOrdersPage({
         >
           {orders.map((order) => {
             const isHighlighted = highlightId === order.id;
+            const completed = order.taskUpdates.reduce((s, u) => s + u.units, 0);
+            const pct = Math.min(100, Math.round((completed / Math.max(1, order.units)) * 100));
+            const isOverdue =
+              !["DELIVERED", "PAYOUT_READY", "CLOSED", "VOTE_REJECTED"].includes(order.status) &&
+              order.dueAt < now;
             return (
             <tr
               key={order.id}
@@ -143,7 +153,15 @@ export default async function LeaderOrdersPage({
               </td>
               <td className="px-3 py-2 text-sm">{order.buyer.org}</td>
               <td className="px-3 py-2 text-sm tabular-nums">
-                {order.units} {order.unitLabel}
+                <p className="font-semibold text-ink">
+                  {completed}/{order.units} {order.unitLabel} ({pct}%)
+                </p>
+                <div className="mt-1 h-1.5 w-28 overflow-hidden rounded-full bg-surface-variant">
+                  <div className="h-full rounded-full bg-teal" style={{ width: `${pct}%` }} />
+                </div>
+                <p className={`mt-1 text-xs ${isOverdue ? "font-bold text-danger" : "text-muted"}`}>
+                  Due {formatDateIN(order.dueAt)} {isOverdue ? "· Overdue" : ""}
+                </p>
               </td>
               <td className="px-3 py-2 text-sm tabular-nums">{formatRupeesShort(order.totalPaise)}</td>
               <td className="px-3 py-2">

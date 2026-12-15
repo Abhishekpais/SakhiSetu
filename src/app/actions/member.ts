@@ -2,6 +2,7 @@
 
 import { randomUUID } from "node:crypto";
 import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -144,6 +145,44 @@ export async function flagTaskDisputeAction(formData: FormData): Promise<void> {
     target = flashUrl("/member/tasks", { ok: "saved" });
   } catch (error) {
     target = flashUrl("/member/tasks", { err: errorCode(error) });
+  }
+  redirect(target);
+}
+
+/** Member updates their own skill / training module progress. */
+export async function updateTrainingProgressAction(formData: FormData): Promise<void> {
+  const user = await requireRole("MEMBER");
+  let target: string;
+  try {
+    if (!user.memberId) throw new Error("NOT_FOUND");
+    const moduleKey = String(formData.get("moduleKey") ?? "").trim();
+    const title = String(formData.get("title") ?? "").trim();
+    const category = String(formData.get("category") ?? "SKILL").trim();
+    const statusRaw = String(formData.get("status") ?? "COMPLETED").toUpperCase();
+    const status = ["NOT_STARTED", "IN_PROGRESS", "COMPLETED"].includes(statusRaw)
+      ? statusRaw
+      : "COMPLETED";
+    if (!moduleKey || !title) throw new Error("TITLE_REQUIRED");
+
+    await db.memberTraining.upsert({
+      where: { memberId_moduleKey: { memberId: user.memberId, moduleKey } },
+      update: {
+        status,
+        completedAt: status === "COMPLETED" ? new Date() : null,
+      },
+      create: {
+        memberId: user.memberId,
+        moduleKey,
+        title,
+        category,
+        status,
+        completedAt: status === "COMPLETED" ? new Date() : null,
+      },
+    });
+    revalidatePath("/member");
+    target = flashUrl("/member", { ok: "saved" });
+  } catch (error) {
+    target = flashUrl("/member", { err: errorCode(error) });
   }
   redirect(target);
 }

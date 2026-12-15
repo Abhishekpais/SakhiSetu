@@ -93,6 +93,8 @@ export const en: Record<string, string> = {
 
   "nav.leader.dashboard": "Dashboard",
   "nav.leader.orders": "Orders",
+  "nav.leader.products": "Products & Pricing",
+  "nav.leader.procurement": "Procurement",
   "nav.leader.handoffs": "Hand-offs",
   "nav.leader.payouts": "Payout run",
   "nav.leader.members": "Members",
@@ -101,6 +103,7 @@ export const en: Record<string, string> = {
   "nav.leader.disputes": "Disputes",
 
   "nav.buyer.dashboard": "Dashboard",
+  "nav.buyer.marketplace": "Marketplace",
   "nav.buyer.new": "New order",
   "nav.buyer.orders": "Orders",
   "nav.buyer.documents": "Documents",

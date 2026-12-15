@@ -26,6 +26,7 @@ import {
 } from "@/lib/services/payout-batches";
 import { rupeesToPaise } from "@/lib/money";
 import { runPayout } from "@/lib/services/money";
+import { calculateSmartPrice } from "@/lib/services/pricing";
 import { openDispute, settleDispute } from "@/lib/services/disputes";
 import { sendMemberMessages } from "@/lib/services/messages";
 
@@ -468,6 +469,307 @@ export async function updateMemberPhoneTypeAction(formData: FormData): Promise<v
     target = flashUrl("/leader/members", { ok: "saved" });
   } catch (error) {
     target = flashUrl("/leader/members", { err: errorCode(error) });
+  }
+  redirect(target);
+}
+
+/** Leader creates or updates an SHG product in the persistent catalogue. */
+export async function saveProductAction(formData: FormData): Promise<void> {
+  const user = await requireRole("LEADER");
+  let target: string;
+  try {
+    if (!user.shgId) throw new Error("NOT_FOUND");
+    const productId = String(formData.get("productId") ?? "").trim();
+    const name = String(formData.get("name") ?? "").trim();
+    if (!name) throw new Error("TITLE_REQUIRED");
+
+    const categoryRaw = String(formData.get("category") ?? "GARMENTS").toUpperCase();
+    const category = (["GARMENTS", "FOOD", "HANDICRAFTS"].includes(categoryRaw)
+      ? categoryRaw
+      : "GARMENTS") as Category;
+
+    const description = String(formData.get("description") ?? "").trim();
+    const materialSpec = String(formData.get("materialSpec") ?? "").trim();
+    const unitLabel = String(formData.get("unitLabel") ?? "piece").trim() || "piece";
+    const rawMaterials = String(formData.get("rawMaterials") ?? "").trim();
+    const stockQty = Math.max(0, Math.round(Number(formData.get("stockQty") ?? 0) || 0));
+    const moq = Math.max(1, Math.round(Number(formData.get("moq") ?? 10) || 10));
+
+    const imageUrlRaw = String(formData.get("imageUrl") ?? "").trim();
+    let imageUrl: string | null = null;
+    if (imageUrlRaw) {
+      const validImage =
+        imageUrlRaw.startsWith("data:image/") ||
+        imageUrlRaw.startsWith("/images/") ||
+        imageUrlRaw.startsWith("https://");
+      if (!validImage || imageUrlRaw.length > 2_000_000) {
+        throw new Error("INVALID_IMAGE");
+      }
+      imageUrl = imageUrlRaw;
+    }
+
+    const materialPaise = rupeesToPaise(String(formData.get("material") ?? "0"));
+    const labourPaise = rupeesToPaise(String(formData.get("labour") ?? "0"));
+    const packagingPaise = rupeesToPaise(String(formData.get("packaging") ?? "0"));
+    const transportPaise = rupeesToPaise(String(formData.get("transport") ?? "0"));
+    const overheadPaise = rupeesToPaise(String(formData.get("overhead") ?? "0"));
+    const marginPct = Math.min(80, Math.max(0, Math.round(Number(formData.get("marginPct") ?? 20) || 0)));
+
+    const manualPriceRaw = String(formData.get("price") ?? "").trim();
+    const pricing = calculateSmartPrice({
+      materialPaise,
+      labourPaise,
+      packagingPaise,
+      transportPaise,
+      overheadPaise,
+      marginPct,
+    });
+    const pricePaise = manualPriceRaw ? rupeesToPaise(manualPriceRaw) : pricing.suggestedPricePaise;
+    if (pricePaise <= 0) throw new Error("AMOUNT_REQUIRED");
+
+    const data = {
+      shgId: user.shgId,
+      name,
+      category,
+      description: description || name,
+      materialSpec,
+      ...(imageUrl ? { imageUrl } : {}),
+      unitLabel,
+      materialPaise,
+      labourPaise,
+      packagingPaise,
+      transportPaise,
+      overheadPaise,
+      marginPct,
+      pricePaise,
+      stockQty,
+      moq,
+      rawMaterials,
+    };
+
+    if (productId) {
+      const existing = await db.product.findFirst({
+        where: { id: productId, shgId: user.shgId },
+        select: { id: true },
+      });
+      if (!existing) throw new Error("NOT_FOUND");
+      await db.product.update({ where: { id: existing.id }, data });
+      await audit(user, "PRODUCT_UPDATED", "product", existing.id, { name, pricePaise });
+    } else {
+      const created = await db.product.create({ data });
+      await audit(user, "PRODUCT_CREATED", "product", created.id, { name, pricePaise });
+    }
+
+    revalidatePath("/leader/products");
+    revalidatePath("/buyer/marketplace");
+    target = flashUrl("/leader/products", { ok: "saved" });
+  } catch (error) {
+    target = flashUrl("/leader/products", { err: errorCode(error) });
+  }
+  redirect(target);
+}
+
+/** Toggle active visibility of a product in the SHG marketplace. */
+export async function toggleProductActiveAction(formData: FormData): Promise<void> {
+  const user = await requireRole("LEADER");
+  let target: string;
+  try {
+    if (!user.shgId) throw new Error("NOT_FOUND");
+    const productId = String(formData.get("productId") ?? "");
+    const product = await db.product.findFirst({
+      where: { id: productId, shgId: user.shgId },
+      select: { id: true, active: true },
+    });
+    if (!product) throw new Error("NOT_FOUND");
+    await db.product.update({ where: { id: product.id }, data: { active: !product.active } });
+    revalidatePath("/leader/products");
+    revalidatePath("/buyer/marketplace");
+    target = flashUrl("/leader/products", { ok: "saved" });
+  } catch (error) {
+    target = flashUrl("/leader/products", { err: errorCode(error) });
+  }
+  redirect(target);
+}
+
+/** Leader records an SHG operational or raw material expense for financial transparency. */
+export async function recordExpenseAction(formData: FormData): Promise<void> {
+  const user = await requireRole("LEADER");
+  let target: string;
+  try {
+    if (!user.shgId) throw new Error("NOT_FOUND");
+    const categoryRaw = String(formData.get("category") ?? "RAW_MATERIAL").toUpperCase();
+    const category = ["RAW_MATERIAL", "LABOUR", "PACKAGING", "TRANSPORT", "UTILITIES", "OTHER"].includes(categoryRaw)
+      ? categoryRaw
+      : "OTHER";
+    const description = String(formData.get("description") ?? "").trim();
+    if (!description) throw new Error("TITLE_REQUIRED");
+    const amountPaise = rupeesToPaise(String(formData.get("amount") ?? "0"));
+    if (amountPaise <= 0) throw new Error("AMOUNT_REQUIRED");
+    const orderIdRaw = String(formData.get("orderId") ?? "").trim();
+    const incurredAtRaw = String(formData.get("incurredAt") ?? "").trim();
+    const incurredAt = incurredAtRaw ? new Date(incurredAtRaw) : new Date();
+
+    const expense = await db.shgExpense.create({
+      data: {
+        shgId: user.shgId,
+        orderId: orderIdRaw || null,
+        category,
+        description,
+        amountPaise,
+        recordedBy: user.displayName,
+        incurredAt: Number.isNaN(incurredAt.getTime()) ? new Date() : incurredAt,
+      },
+    });
+    await audit(user, "EXPENSE_RECORDED", "shg_expense", expense.id, { category, amountPaise });
+    revalidatePath("/leader/payouts");
+    revalidatePath("/leader");
+    target = flashUrl("/leader/payouts", { ok: "saved" });
+  } catch (error) {
+    target = flashUrl("/leader/payouts", { err: errorCode(error) });
+  }
+  redirect(target);
+}
+
+/** Leader adds a raw material procurement request. */
+export async function createProcurementAction(formData: FormData): Promise<void> {
+  const user = await requireRole("LEADER");
+  let target: string;
+  try {
+    if (!user.shgId) throw new Error("NOT_FOUND");
+    const materialName = String(formData.get("materialName") ?? "").trim();
+    if (!materialName) throw new Error("TITLE_REQUIRED");
+    const quantity = Math.max(1, Math.round(Number(formData.get("quantity") ?? 1) || 1));
+    const unit = String(formData.get("unit") ?? "kg").trim() || "kg";
+    const estimatedUnitPaise = rupeesToPaise(String(formData.get("estimatedUnit") ?? "0"));
+    const supplierName = String(formData.get("supplierName") ?? "").trim();
+    const supplierPhone = String(formData.get("supplierPhone") ?? "").trim();
+    const notes = String(formData.get("notes") ?? "").trim();
+    const orderIdRaw = String(formData.get("orderId") ?? "").trim();
+
+    const item = await db.rawMaterialRequest.create({
+      data: {
+        shgId: user.shgId,
+        orderId: orderIdRaw || null,
+        materialName,
+        quantity,
+        unit,
+        estimatedUnitPaise,
+        supplierName,
+        supplierPhone,
+        notes: notes || null,
+        requestedBy: user.displayName,
+        status: "NEEDED",
+      },
+    });
+    await audit(user, "PROCUREMENT_CREATED", "raw_material_request", item.id, { materialName, quantity });
+    revalidatePath("/leader/procurement");
+    target = flashUrl("/leader/procurement", { ok: "saved" });
+  } catch (error) {
+    target = flashUrl("/leader/procurement", { err: errorCode(error) });
+  }
+  redirect(target);
+}
+
+/** Leader advances procurement status (NEEDED -> POOLED -> ORDERED -> RECEIVED). */
+export async function updateProcurementStatusAction(formData: FormData): Promise<void> {
+  const user = await requireRole("LEADER");
+  let target: string;
+  try {
+    if (!user.shgId) throw new Error("NOT_FOUND");
+    const requestId = String(formData.get("requestId") ?? "");
+    const statusRaw = String(formData.get("status") ?? "").toUpperCase();
+    if (!["NEEDED", "POOLED", "ORDERED", "RECEIVED"].includes(statusRaw)) {
+      throw new Error("INVALID_STATUS");
+    }
+    const req = await db.rawMaterialRequest.findFirst({
+      where: { id: requestId, shgId: user.shgId },
+    });
+    if (!req) throw new Error("NOT_FOUND");
+
+    await db.rawMaterialRequest.update({
+      where: { id: req.id },
+      data: { status: statusRaw },
+    });
+
+    // When marked RECEIVED, optionally log expense if cost > 0 and checkbox selected
+    const logExpense = String(formData.get("logExpense") ?? "") === "1";
+    if (statusRaw === "RECEIVED" && logExpense && req.estimatedUnitPaise > 0) {
+      await db.shgExpense.create({
+        data: {
+          shgId: user.shgId,
+          orderId: req.orderId,
+          category: "RAW_MATERIAL",
+          description: `Procurement received: ${req.materialName} (${req.quantity} ${req.unit})`,
+          amountPaise: req.quantity * req.estimatedUnitPaise,
+          recordedBy: user.displayName,
+        },
+      });
+    }
+
+    await audit(user, "PROCUREMENT_STATUS", "raw_material_request", req.id, { status: statusRaw });
+    revalidatePath("/leader/procurement");
+    revalidatePath("/leader/payouts");
+    target = flashUrl("/leader/procurement", { ok: "saved" });
+  } catch (error) {
+    target = flashUrl("/leader/procurement", { err: errorCode(error) });
+  }
+  redirect(target);
+}
+
+/** Leader records a group-level meeting minute / reminder. */
+export async function saveGroupMinuteAction(formData: FormData): Promise<void> {
+  const user = await requireRole("LEADER");
+  let target: string;
+  try {
+    if (!user.shgId) throw new Error("NOT_FOUND");
+    const title = String(formData.get("title") ?? "").trim();
+    const text = String(formData.get("text") ?? "").trim();
+    if (!text) throw new Error("TITLE_REQUIRED");
+    const meetingDateRaw = String(formData.get("meetingDate") ?? "").trim();
+    const meetingDate = meetingDateRaw ? new Date(meetingDateRaw) : new Date();
+    const attendeesCount = Math.max(0, Math.round(Number(formData.get("attendeesCount") ?? 0) || 0));
+
+    const minute = await db.minute.create({
+      data: {
+        shgId: user.shgId,
+        title: title || "Group Meeting Record",
+        text,
+        meetingDate: Number.isNaN(meetingDate.getTime()) ? new Date() : meetingDate,
+        attendeesCount: attendeesCount || null,
+        createdBy: user.id,
+      },
+    });
+    await audit(user, "GROUP_MINUTE_SAVED", "minute", minute.id, { title });
+    revalidatePath("/leader/members");
+    revalidatePath("/member");
+    target = flashUrl("/leader/members", { ok: "saved" });
+  } catch (error) {
+    target = flashUrl("/leader/members", { err: errorCode(error) });
+  }
+  redirect(target);
+}
+
+/** Leader updates a buyer bulk enquiry status. */
+export async function updateEnquiryStatusAction(formData: FormData): Promise<void> {
+  const user = await requireRole("LEADER");
+  let target: string;
+  try {
+    if (!user.shgId) throw new Error("NOT_FOUND");
+    const enquiryId = String(formData.get("enquiryId") ?? "");
+    const status = String(formData.get("status") ?? "").toUpperCase();
+    if (!["NEW", "QUOTED", "CONVERTED", "CLOSED"].includes(status)) {
+      throw new Error("INVALID_STATUS");
+    }
+    const existing = await db.bulkEnquiry.findFirst({
+      where: { id: enquiryId, shgId: user.shgId },
+    });
+    if (!existing) throw new Error("NOT_FOUND");
+    await db.bulkEnquiry.update({ where: { id: existing.id }, data: { status } });
+    await audit(user, "ENQUIRY_STATUS", "bulk_enquiry", existing.id, { status });
+    revalidatePath("/leader");
+    target = flashUrl("/leader", { ok: "saved" });
+  } catch (error) {
+    target = flashUrl("/leader", { err: errorCode(error) });
   }
   redirect(target);
 }

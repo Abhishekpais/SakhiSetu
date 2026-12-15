@@ -58,6 +58,11 @@ model Shg {
   minutes       Minute[]
   deposits      ShgDeposit[]
   payoutBatches PayoutBatch[]
+  products      Product[]
+  enquiries     BulkEnquiry[]
+  expenses      ShgExpense[]
+  procurements  RawMaterialRequest[]
+  opportunities Opportunity[]
 }
 
 model Member {
@@ -85,6 +90,7 @@ model Member {
   deposits          ShgDeposit[]
   payoutBatchItems  PayoutBatchItem[]
   payoutAdjustments PayoutAdjustment[]
+  trainings         MemberTraining[]
 
   @@unique([shgId, memberNo])
 }
@@ -111,8 +117,9 @@ model Buyer {
   contact   String
   createdAt DateTime @default(now())
 
-  user   User    @relation(fields: [userId], references: [id])
-  orders Order[]
+  user      User          @relation(fields: [userId], references: [id])
+  orders    Order[]
+  enquiries BulkEnquiry[]
 }
 
 model OpsStaff {
@@ -174,6 +181,8 @@ model Order {
   paySlips   PaySlip[]
   ivrVotes   IvrVote[]
   messages   OrderMessage[]
+  expenses   ShgExpense[]
+  procurements RawMaterialRequest[]
 
   @@index([shgId, createdAt])
   @@index([buyerId, createdAt])
@@ -418,14 +427,17 @@ model Dispute {
 }
 
 model Minute {
-  id          String   @id @default(cuid())
-  shgId       String
-  orderId     String?
-  text        String // what was read back to the group
-  spoken      Boolean  @default(false)
-  consent     Boolean  @default(true) // DPDP consent for spoken minutes
-  createdBy   String?
-  createdAt   DateTime @default(now())
+  id             String    @id @default(cuid())
+  shgId          String
+  orderId        String?
+  title          String?
+  text           String // what was read back to the group
+  meetingDate    DateTime?
+  attendeesCount Int?
+  spoken         Boolean   @default(false)
+  consent        Boolean   @default(true) // DPDP consent for spoken minutes
+  createdBy      String?
+  createdAt      DateTime  @default(now())
 
   shg   Shg    @relation(fields: [shgId], references: [id])
   order Order? @relation(fields: [orderId], references: [id])
@@ -585,4 +597,127 @@ model OrderMessage {
   order Order @relation(fields: [orderId], references: [id])
 
   @@index([orderId, createdAt])
+}
+
+model Product {
+  id             String   @id @default(cuid())
+  shgId          String
+  name           String
+  category       String   // GARMENTS | FOOD | HANDICRAFTS
+  description    String
+  materialSpec   String   @default("")
+  imageUrl       String?
+  unitLabel      String   @default("piece")
+  materialPaise  Int      @default(0)
+  labourPaise    Int      @default(0)
+  packagingPaise Int      @default(0)
+  transportPaise Int      @default(0)
+  overheadPaise  Int      @default(0)
+  marginPct      Int      @default(20)
+  pricePaise     Int
+  stockQty       Int      @default(0)
+  moq            Int      @default(10)
+  rawMaterials   String   @default("")
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  shg       Shg           @relation(fields: [shgId], references: [id])
+  enquiries BulkEnquiry[]
+
+  @@index([shgId, active])
+}
+
+model BulkEnquiry {
+  id               String   @id @default(cuid())
+  shgId            String
+  buyerId          String?
+  productId        String?
+  buyerName        String
+  buyerContact     String
+  title            String
+  quantity         Int
+  targetPricePaise Int?
+  notes            String?
+  status           String   @default("NEW") // NEW | QUOTED | CONVERTED | CLOSED
+  createdAt        DateTime @default(now())
+
+  shg     Shg      @relation(fields: [shgId], references: [id])
+  buyer   Buyer?   @relation(fields: [buyerId], references: [id])
+  product Product? @relation(fields: [productId], references: [id])
+
+  @@index([shgId, status])
+}
+
+model ShgExpense {
+  id          String   @id @default(cuid())
+  shgId       String
+  orderId     String?
+  category    String   // RAW_MATERIAL | LABOUR | PACKAGING | TRANSPORT | UTILITIES | OTHER
+  description String
+  amountPaise Int
+  recordedBy  String?
+  incurredAt  DateTime @default(now())
+  createdAt   DateTime @default(now())
+
+  shg   Shg    @relation(fields: [shgId], references: [id])
+  order Order? @relation(fields: [orderId], references: [id])
+
+  @@index([shgId, incurredAt])
+}
+
+model RawMaterialRequest {
+  id                 String   @id @default(cuid())
+  shgId              String
+  orderId            String?
+  materialName       String
+  quantity           Int
+  unit               String   @default("kg")
+  estimatedUnitPaise Int      @default(0)
+  supplierName       String   @default("")
+  supplierPhone      String   @default("")
+  status             String   @default("NEEDED") // NEEDED | POOLED | ORDERED | RECEIVED
+  notes              String?
+  requestedBy        String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  shg   Shg    @relation(fields: [shgId], references: [id])
+  order Order? @relation(fields: [orderId], references: [id])
+
+  @@index([shgId, status])
+}
+
+model MemberTraining {
+  id          String    @id @default(cuid())
+  memberId    String
+  moduleKey   String
+  title       String
+  category    String
+  status      String    @default("NOT_STARTED") // NOT_STARTED | IN_PROGRESS | COMPLETED
+  completedAt DateTime?
+  updatedAt   DateTime  @updatedAt
+
+  member Member @relation(fields: [memberId], references: [id])
+
+  @@unique([memberId, moduleKey])
+}
+
+model Opportunity {
+  id          String    @id @default(cuid())
+  shgId       String?
+  kind        String    // EXHIBITION | GOVT_TENDER | TRAINING | BULK_BUYER
+  title       String
+  organizer   String
+  location    String    @default("")
+  deadlineAt  DateTime?
+  url         String?
+  summary     String
+  isSample    Boolean   @default(true)
+  active      Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+
+  shg Shg? @relation(fields: [shgId], references: [id])
+
+  @@index([active, createdAt])
 }

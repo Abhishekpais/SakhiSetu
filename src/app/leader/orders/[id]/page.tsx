@@ -8,6 +8,7 @@ import { NextStepPanel } from "@/components/NextStepPanel";
 import { OrderMessagesCard } from "@/components/OrderMessagesCard";
 import { PinConfirm } from "@/components/PinConfirm";
 import { Badge, Card, EmptyState, Money, Stat, Table, Why, inputClass } from "@/components/ui";
+import { formatDateIN } from "@/lib/date";
 import { db } from "@/lib/db";
 import { getLocale, t } from "@/lib/i18n";
 import { formatRupees, formatRupeesShort } from "@/lib/money";
@@ -82,7 +83,14 @@ export default async function LeaderOrderPage({
   });
   const payout = order.payouts[0] ?? null;
 
-  const verifiedUnits = order.taskUpdates.reduce((sum, row) => sum + row.units, 0);
+  const verifiedUnits = order.taskUpdates
+    .filter((row) => row.status === "VERIFIED")
+    .reduce((sum, row) => sum + row.units, 0);
+  const pendingUnits = Math.max(0, order.units - verifiedUnits);
+  const progressPct = Math.min(100, Math.round((verifiedUnits / Math.max(1, order.units)) * 100));
+  const isOverdue =
+    !["DELIVERED", "PAYOUT_READY", "CLOSED", "VOTE_REJECTED"].includes(order.status) &&
+    order.dueAt < new Date();
   const confirmedByMember = new Map<string, number>();
   for (const row of order.taskUpdates) {
     confirmedByMember.set(row.memberId, (confirmedByMember.get(row.memberId) ?? 0) + row.units);
@@ -111,6 +119,25 @@ export default async function LeaderOrderPage({
         </div>
         <Stat label={t(locale, "common.total")} value={<Money paise={order.totalPaise} />} note={`${t(locale, "buyer.quote.price")} ${formatRupees(order.pricePaise)}`} />
       </div>
+
+      <Card title="Production Progress &amp; Delivery Schedule">
+        <div className="grid gap-3 sm:grid-cols-4">
+          <Stat label="Completed" value={`${verifiedUnits} ${order.unitLabel}`} note={`${progressPct}% done`} />
+          <Stat label="Pending" value={`${pendingUnits} ${order.unitLabel}`} />
+          <Stat
+            label="Expected Delivery"
+            value={formatDateIN(order.dueAt)}
+            note={isOverdue ? "⚠ Overdue" : "On schedule"}
+          />
+          <Stat
+            label="Buyer Rating"
+            value={order.buyerRating ? `★ ${order.buyerRating}/5` : "Pending"}
+          />
+        </div>
+        <div className="mt-3 h-3 w-full overflow-hidden rounded-full border border-line bg-surface-low">
+          <div className="h-full rounded-full bg-teal" style={{ width: `${progressPct}%` }} />
+        </div>
+      </Card>
 
       {order.status === "SAMPLE_PENDING" ? (
         <Card title={t(locale, "leader.sample.title")} subtitle={t(locale, "leader.sample.body")}>

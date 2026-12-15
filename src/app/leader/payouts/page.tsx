@@ -4,6 +4,7 @@ import {
   createPayoutBatchAction,
   finalizePayoutBatchAction,
   recordBatchTransferAction,
+  recordExpenseAction,
   reviewTaskUpdateAction,
   saveShgBankAction,
 } from "@/app/actions/leader";
@@ -17,6 +18,7 @@ import { getLocale, t } from "@/lib/i18n";
 import { formatRupees } from "@/lib/money";
 import { requireRole } from "@/lib/auth";
 import { evaluatePayoutGate } from "@/lib/services/money";
+import { getShgFinancialSummary } from "@/lib/services/finance";
 import { getShgAvailableFunds } from "@/lib/services/payout-batches";
 import { buildUpiUri, generateUpiQrDataUrl } from "@/lib/upi-qr";
 
@@ -32,7 +34,7 @@ export default async function LeaderPayoutsPage({
   ]);
   if (!user.shgId) throw new Error("no SHG");
 
-  const [shg, deposits, orders, incomingPayments, availableFundsPaise, batches, disputedEntries, depositSum] =
+  const [shg, deposits, orders, incomingPayments, availableFundsPaise, batches, disputedEntries, depositSum, finance, expenses] =
     await Promise.all([
       db.shg.findUnique({
         where: { id: user.shgId },
@@ -92,6 +94,12 @@ export default async function LeaderPayoutsPage({
         where: { shgId: user.shgId },
         _sum: { amountPaise: true },
       }),
+      getShgFinancialSummary(user.shgId),
+      db.shgExpense.findMany({
+        where: { shgId: user.shgId },
+        orderBy: { incurredAt: "desc" },
+        take: 15,
+      }),
     ]);
 
   const effectiveUpi =
@@ -116,9 +124,189 @@ export default async function LeaderPayoutsPage({
         <div>
           <h1 className="font-display text-2xl font-bold text-ink">{t(locale, "leader.payouts.title")}</h1>
           <p className="text-sm text-muted">{t(locale, "leader.payouts.checklist")}</p>
+          {/* Financial Transparency: Income & Expenditure + Monthly P&L */}
+      <Card
+        title="Income, Expenditure &amp; Profit / Loss Report"
+        subtitle="Transparent breakdown of group sales, raw material costs, labour costs, expenses, and monthly P&amp;L"
+      >
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <Stat label="Total Sales" value={<Money paise={finance.totalSalesPaise} />} />
+          <Stat label="Received Payments" value={<Money paise={finance.receivedPaymentsPaise} />} />
+          <Stat label="Raw Material Cost" value={<Money paise={finance.rawMaterialCostPaise} />} />
+          <Stat label="Labour Cost" value={<Money paise={finance.labourCostPaise} />} />
+          <Stat label="Est. Net Profit" value={<Money paise={finance.netProfitPaise} />} />
         </div>
+
+        <form action={recordExpenseAction} className="mt-4 grid gap-2 rounded-[10px] border border-line bg-surface-low/60 p-3 sm:grid-cols-5">
+          <select name="category" aria-label="Expense category" className={inputClass}>
+            <option value="RAW_MATERIAL">Raw Material</option>
+            <option value="LABOUR">Labour</option>
+            <option value="PACKAGING">Packaging</option>
+            <option value="TRANSPORT">Transport</option>
+            <option value="UTILITIES">Utilities</option>
+            <option value="OTHER">Other</option>
+          </select>
+          <input
+            name="description"
+            required
+            placeholder="Expense description (e.g. Cotton yarn 50kg)"
+            className={`${inputClass} sm:col-span-2`}
+          />
+          <input
+            name="amount"
+            type="number"
+            min="1"
+            step="0.01"
+            required
+            placeholder="Amount (₹)"
+            className={inputClass}
+          />
+          <button
+            type="submit"
+            className="min-h-[44px] rounded-[8px] border border-teal bg-teal px-3 text-sm font-bold text-white hover:bg-teal-dark"
+          >
+            + Record Expense
+          </button>
+        </form>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Monthly Financial Report (Last 6 Months)
+            </p>
+            <Table columns={["Month", "Orders", "Revenue", "Expenses", "Est. Profit"]}>
+              {finance.monthlySeries.map((pt) => (
+                <tr key={pt.monthKey} className="border-b border-line last:border-0">
+                  <td className="px-3 py-2 text-sm font-semibold text-ink">{pt.label}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{pt.orderCount}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.revenuePaise)}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.expensePaise)}</td>
+                  <td className="px-3 py-2 text-sm font-bold tabular-nums text-teal">
+                    {formatRupees(pt.profitPaise)}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          </div>
+
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Recent Recorded Expenses
+            </p>
+            {expenses.length === 0 ? (
+              <p className="text-sm text-muted">No expenses recorded yet.</p>
+            ) : (
+              <Table columns={["Date", "Category", "Description", "Amount"]}>
+                {expenses.map((exp) => (
+                  <tr key={exp.id} className="border-b border-line last:border-0">
+                    <td className="px-3 py-2 text-xs text-muted">{formatDateIN(exp.incurredAt)}</td>
+                    <td className="px-3 py-2 text-xs font-semibold text-ink">
+                      {exp.category.replace("_", " ")}
+                    </td>
+                    <td className="px-3 py-2 text-xs text-ink">{exp.description}</td>
+                    <td className="px-3 py-2 text-xs font-bold tabular-nums text-danger">
+                      {formatRupees(exp.amountPaise)}
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </div>
+        </div>
+      </Card>
+    </div>
         <Stat label="Available SHG Funds" value={<Money paise={availableFundsPaise} />} />
-      </div>
+        {/* Financial Transparency: Income & Expenditure + Monthly P&L */}
+      <Card
+        title="Income, Expenditure &amp; Profit / Loss Report"
+        subtitle="Transparent breakdown of group sales, raw material costs, labour costs, expenses, and monthly P&amp;L"
+      >
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <Stat label="Total Sales" value={<Money paise={finance.totalSalesPaise} />} />
+          <Stat label="Received Payments" value={<Money paise={finance.receivedPaymentsPaise} />} />
+          <Stat label="Raw Material Cost" value={<Money paise={finance.rawMaterialCostPaise} />} />
+          <Stat label="Labour Cost" value={<Money paise={finance.labourCostPaise} />} />
+          <Stat label="Est. Net Profit" value={<Money paise={finance.netProfitPaise} />} />
+        </div>
+
+        <form action={recordExpenseAction} className="mt-4 grid gap-2 rounded-[10px] border border-line bg-surface-low/60 p-3 sm:grid-cols-5">
+          <select name="category" aria-label="Expense category" className={inputClass}>
+            <option value="RAW_MATERIAL">Raw Material</option>
+            <option value="LABOUR">Labour</option>
+            <option value="PACKAGING">Packaging</option>
+            <option value="TRANSPORT">Transport</option>
+            <option value="UTILITIES">Utilities</option>
+            <option value="OTHER">Other</option>
+          </select>
+          <input
+            name="description"
+            required
+            placeholder="Expense description (e.g. Cotton yarn 50kg)"
+            className={`${inputClass} sm:col-span-2`}
+          />
+          <input
+            name="amount"
+            type="number"
+            min="1"
+            step="0.01"
+            required
+            placeholder="Amount (₹)"
+            className={inputClass}
+          />
+          <button
+            type="submit"
+            className="min-h-[44px] rounded-[8px] border border-teal bg-teal px-3 text-sm font-bold text-white hover:bg-teal-dark"
+          >
+            + Record Expense
+          </button>
+        </form>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Monthly Financial Report (Last 6 Months)
+            </p>
+            <Table columns={["Month", "Orders", "Revenue", "Expenses", "Est. Profit"]}>
+              {finance.monthlySeries.map((pt) => (
+                <tr key={pt.monthKey} className="border-b border-line last:border-0">
+                  <td className="px-3 py-2 text-sm font-semibold text-ink">{pt.label}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{pt.orderCount}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.revenuePaise)}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.expensePaise)}</td>
+                  <td className="px-3 py-2 text-sm font-bold tabular-nums text-teal">
+                    {formatRupees(pt.profitPaise)}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          </div>
+
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Recent Recorded Expenses
+            </p>
+            {expenses.length === 0 ? (
+              <p className="text-sm text-muted">No expenses recorded yet.</p>
+            ) : (
+              <Table columns={["Date", "Category", "Description", "Amount"]}>
+                {expenses.map((exp) => (
+                  <tr key={exp.id} className="border-b border-line last:border-0">
+                    <td className="px-3 py-2 text-xs text-muted">{formatDateIN(exp.incurredAt)}</td>
+                    <td className="px-3 py-2 text-xs font-semibold text-ink">
+                      {exp.category.replace("_", " ")}
+                    </td>
+                    <td className="px-3 py-2 text-xs text-ink">{exp.description}</td>
+                    <td className="px-3 py-2 text-xs font-bold tabular-nums text-danger">
+                      {formatRupees(exp.amountPaise)}
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </div>
+        </div>
+      </Card>
+    </div>
 
       {disputedEntries.length > 0 ? (
         <Card
@@ -165,10 +353,280 @@ export default async function LeaderPayoutsPage({
                       Reject Entry
                     </button>
                   </form>
-                </div>
-              </div>
-            ))}
+                  {/* Financial Transparency: Income & Expenditure + Monthly P&L */}
+      <Card
+        title="Income, Expenditure &amp; Profit / Loss Report"
+        subtitle="Transparent breakdown of group sales, raw material costs, labour costs, expenses, and monthly P&amp;L"
+      >
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <Stat label="Total Sales" value={<Money paise={finance.totalSalesPaise} />} />
+          <Stat label="Received Payments" value={<Money paise={finance.receivedPaymentsPaise} />} />
+          <Stat label="Raw Material Cost" value={<Money paise={finance.rawMaterialCostPaise} />} />
+          <Stat label="Labour Cost" value={<Money paise={finance.labourCostPaise} />} />
+          <Stat label="Est. Net Profit" value={<Money paise={finance.netProfitPaise} />} />
+        </div>
+
+        <form action={recordExpenseAction} className="mt-4 grid gap-2 rounded-[10px] border border-line bg-surface-low/60 p-3 sm:grid-cols-5">
+          <select name="category" aria-label="Expense category" className={inputClass}>
+            <option value="RAW_MATERIAL">Raw Material</option>
+            <option value="LABOUR">Labour</option>
+            <option value="PACKAGING">Packaging</option>
+            <option value="TRANSPORT">Transport</option>
+            <option value="UTILITIES">Utilities</option>
+            <option value="OTHER">Other</option>
+          </select>
+          <input
+            name="description"
+            required
+            placeholder="Expense description (e.g. Cotton yarn 50kg)"
+            className={`${inputClass} sm:col-span-2`}
+          />
+          <input
+            name="amount"
+            type="number"
+            min="1"
+            step="0.01"
+            required
+            placeholder="Amount (₹)"
+            className={inputClass}
+          />
+          <button
+            type="submit"
+            className="min-h-[44px] rounded-[8px] border border-teal bg-teal px-3 text-sm font-bold text-white hover:bg-teal-dark"
+          >
+            + Record Expense
+          </button>
+        </form>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Monthly Financial Report (Last 6 Months)
+            </p>
+            <Table columns={["Month", "Orders", "Revenue", "Expenses", "Est. Profit"]}>
+              {finance.monthlySeries.map((pt) => (
+                <tr key={pt.monthKey} className="border-b border-line last:border-0">
+                  <td className="px-3 py-2 text-sm font-semibold text-ink">{pt.label}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{pt.orderCount}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.revenuePaise)}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.expensePaise)}</td>
+                  <td className="px-3 py-2 text-sm font-bold tabular-nums text-teal">
+                    {formatRupees(pt.profitPaise)}
+                  </td>
+                </tr>
+              ))}
+            </Table>
           </div>
+
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Recent Recorded Expenses
+            </p>
+            {expenses.length === 0 ? (
+              <p className="text-sm text-muted">No expenses recorded yet.</p>
+            ) : (
+              <Table columns={["Date", "Category", "Description", "Amount"]}>
+                {expenses.map((exp) => (
+                  <tr key={exp.id} className="border-b border-line last:border-0">
+                    <td className="px-3 py-2 text-xs text-muted">{formatDateIN(exp.incurredAt)}</td>
+                    <td className="px-3 py-2 text-xs font-semibold text-ink">
+                      {exp.category.replace("_", " ")}
+                    </td>
+                    <td className="px-3 py-2 text-xs text-ink">{exp.description}</td>
+                    <td className="px-3 py-2 text-xs font-bold tabular-nums text-danger">
+                      {formatRupees(exp.amountPaise)}
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </div>
+        </div>
+      </Card>
+    </div>
+                {/* Financial Transparency: Income & Expenditure + Monthly P&L */}
+      <Card
+        title="Income, Expenditure &amp; Profit / Loss Report"
+        subtitle="Transparent breakdown of group sales, raw material costs, labour costs, expenses, and monthly P&amp;L"
+      >
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <Stat label="Total Sales" value={<Money paise={finance.totalSalesPaise} />} />
+          <Stat label="Received Payments" value={<Money paise={finance.receivedPaymentsPaise} />} />
+          <Stat label="Raw Material Cost" value={<Money paise={finance.rawMaterialCostPaise} />} />
+          <Stat label="Labour Cost" value={<Money paise={finance.labourCostPaise} />} />
+          <Stat label="Est. Net Profit" value={<Money paise={finance.netProfitPaise} />} />
+        </div>
+
+        <form action={recordExpenseAction} className="mt-4 grid gap-2 rounded-[10px] border border-line bg-surface-low/60 p-3 sm:grid-cols-5">
+          <select name="category" aria-label="Expense category" className={inputClass}>
+            <option value="RAW_MATERIAL">Raw Material</option>
+            <option value="LABOUR">Labour</option>
+            <option value="PACKAGING">Packaging</option>
+            <option value="TRANSPORT">Transport</option>
+            <option value="UTILITIES">Utilities</option>
+            <option value="OTHER">Other</option>
+          </select>
+          <input
+            name="description"
+            required
+            placeholder="Expense description (e.g. Cotton yarn 50kg)"
+            className={`${inputClass} sm:col-span-2`}
+          />
+          <input
+            name="amount"
+            type="number"
+            min="1"
+            step="0.01"
+            required
+            placeholder="Amount (₹)"
+            className={inputClass}
+          />
+          <button
+            type="submit"
+            className="min-h-[44px] rounded-[8px] border border-teal bg-teal px-3 text-sm font-bold text-white hover:bg-teal-dark"
+          >
+            + Record Expense
+          </button>
+        </form>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Monthly Financial Report (Last 6 Months)
+            </p>
+            <Table columns={["Month", "Orders", "Revenue", "Expenses", "Est. Profit"]}>
+              {finance.monthlySeries.map((pt) => (
+                <tr key={pt.monthKey} className="border-b border-line last:border-0">
+                  <td className="px-3 py-2 text-sm font-semibold text-ink">{pt.label}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{pt.orderCount}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.revenuePaise)}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.expensePaise)}</td>
+                  <td className="px-3 py-2 text-sm font-bold tabular-nums text-teal">
+                    {formatRupees(pt.profitPaise)}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          </div>
+
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Recent Recorded Expenses
+            </p>
+            {expenses.length === 0 ? (
+              <p className="text-sm text-muted">No expenses recorded yet.</p>
+            ) : (
+              <Table columns={["Date", "Category", "Description", "Amount"]}>
+                {expenses.map((exp) => (
+                  <tr key={exp.id} className="border-b border-line last:border-0">
+                    <td className="px-3 py-2 text-xs text-muted">{formatDateIN(exp.incurredAt)}</td>
+                    <td className="px-3 py-2 text-xs font-semibold text-ink">
+                      {exp.category.replace("_", " ")}
+                    </td>
+                    <td className="px-3 py-2 text-xs text-ink">{exp.description}</td>
+                    <td className="px-3 py-2 text-xs font-bold tabular-nums text-danger">
+                      {formatRupees(exp.amountPaise)}
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </div>
+        </div>
+      </Card>
+    </div>
+            ))}
+            {/* Financial Transparency: Income & Expenditure + Monthly P&L */}
+      <Card
+        title="Income, Expenditure &amp; Profit / Loss Report"
+        subtitle="Transparent breakdown of group sales, raw material costs, labour costs, expenses, and monthly P&amp;L"
+      >
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <Stat label="Total Sales" value={<Money paise={finance.totalSalesPaise} />} />
+          <Stat label="Received Payments" value={<Money paise={finance.receivedPaymentsPaise} />} />
+          <Stat label="Raw Material Cost" value={<Money paise={finance.rawMaterialCostPaise} />} />
+          <Stat label="Labour Cost" value={<Money paise={finance.labourCostPaise} />} />
+          <Stat label="Est. Net Profit" value={<Money paise={finance.netProfitPaise} />} />
+        </div>
+
+        <form action={recordExpenseAction} className="mt-4 grid gap-2 rounded-[10px] border border-line bg-surface-low/60 p-3 sm:grid-cols-5">
+          <select name="category" aria-label="Expense category" className={inputClass}>
+            <option value="RAW_MATERIAL">Raw Material</option>
+            <option value="LABOUR">Labour</option>
+            <option value="PACKAGING">Packaging</option>
+            <option value="TRANSPORT">Transport</option>
+            <option value="UTILITIES">Utilities</option>
+            <option value="OTHER">Other</option>
+          </select>
+          <input
+            name="description"
+            required
+            placeholder="Expense description (e.g. Cotton yarn 50kg)"
+            className={`${inputClass} sm:col-span-2`}
+          />
+          <input
+            name="amount"
+            type="number"
+            min="1"
+            step="0.01"
+            required
+            placeholder="Amount (₹)"
+            className={inputClass}
+          />
+          <button
+            type="submit"
+            className="min-h-[44px] rounded-[8px] border border-teal bg-teal px-3 text-sm font-bold text-white hover:bg-teal-dark"
+          >
+            + Record Expense
+          </button>
+        </form>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Monthly Financial Report (Last 6 Months)
+            </p>
+            <Table columns={["Month", "Orders", "Revenue", "Expenses", "Est. Profit"]}>
+              {finance.monthlySeries.map((pt) => (
+                <tr key={pt.monthKey} className="border-b border-line last:border-0">
+                  <td className="px-3 py-2 text-sm font-semibold text-ink">{pt.label}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{pt.orderCount}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.revenuePaise)}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.expensePaise)}</td>
+                  <td className="px-3 py-2 text-sm font-bold tabular-nums text-teal">
+                    {formatRupees(pt.profitPaise)}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          </div>
+
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Recent Recorded Expenses
+            </p>
+            {expenses.length === 0 ? (
+              <p className="text-sm text-muted">No expenses recorded yet.</p>
+            ) : (
+              <Table columns={["Date", "Category", "Description", "Amount"]}>
+                {expenses.map((exp) => (
+                  <tr key={exp.id} className="border-b border-line last:border-0">
+                    <td className="px-3 py-2 text-xs text-muted">{formatDateIN(exp.incurredAt)}</td>
+                    <td className="px-3 py-2 text-xs font-semibold text-ink">
+                      {exp.category.replace("_", " ")}
+                    </td>
+                    <td className="px-3 py-2 text-xs text-ink">{exp.description}</td>
+                    <td className="px-3 py-2 text-xs font-bold tabular-nums text-danger">
+                      {formatRupees(exp.amountPaise)}
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </div>
+        </div>
+      </Card>
+    </div>
         </Card>
       ) : null}
 
@@ -196,7 +654,97 @@ export default async function LeaderPayoutsPage({
             >
               Create Draft Batch
             </button>
+            {/* Financial Transparency: Income & Expenditure + Monthly P&L */}
+      <Card
+        title="Income, Expenditure &amp; Profit / Loss Report"
+        subtitle="Transparent breakdown of group sales, raw material costs, labour costs, expenses, and monthly P&amp;L"
+      >
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <Stat label="Total Sales" value={<Money paise={finance.totalSalesPaise} />} />
+          <Stat label="Received Payments" value={<Money paise={finance.receivedPaymentsPaise} />} />
+          <Stat label="Raw Material Cost" value={<Money paise={finance.rawMaterialCostPaise} />} />
+          <Stat label="Labour Cost" value={<Money paise={finance.labourCostPaise} />} />
+          <Stat label="Est. Net Profit" value={<Money paise={finance.netProfitPaise} />} />
+        </div>
+
+        <form action={recordExpenseAction} className="mt-4 grid gap-2 rounded-[10px] border border-line bg-surface-low/60 p-3 sm:grid-cols-5">
+          <select name="category" aria-label="Expense category" className={inputClass}>
+            <option value="RAW_MATERIAL">Raw Material</option>
+            <option value="LABOUR">Labour</option>
+            <option value="PACKAGING">Packaging</option>
+            <option value="TRANSPORT">Transport</option>
+            <option value="UTILITIES">Utilities</option>
+            <option value="OTHER">Other</option>
+          </select>
+          <input
+            name="description"
+            required
+            placeholder="Expense description (e.g. Cotton yarn 50kg)"
+            className={`${inputClass} sm:col-span-2`}
+          />
+          <input
+            name="amount"
+            type="number"
+            min="1"
+            step="0.01"
+            required
+            placeholder="Amount (₹)"
+            className={inputClass}
+          />
+          <button
+            type="submit"
+            className="min-h-[44px] rounded-[8px] border border-teal bg-teal px-3 text-sm font-bold text-white hover:bg-teal-dark"
+          >
+            + Record Expense
+          </button>
+        </form>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Monthly Financial Report (Last 6 Months)
+            </p>
+            <Table columns={["Month", "Orders", "Revenue", "Expenses", "Est. Profit"]}>
+              {finance.monthlySeries.map((pt) => (
+                <tr key={pt.monthKey} className="border-b border-line last:border-0">
+                  <td className="px-3 py-2 text-sm font-semibold text-ink">{pt.label}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{pt.orderCount}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.revenuePaise)}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.expensePaise)}</td>
+                  <td className="px-3 py-2 text-sm font-bold tabular-nums text-teal">
+                    {formatRupees(pt.profitPaise)}
+                  </td>
+                </tr>
+              ))}
+            </Table>
           </div>
+
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Recent Recorded Expenses
+            </p>
+            {expenses.length === 0 ? (
+              <p className="text-sm text-muted">No expenses recorded yet.</p>
+            ) : (
+              <Table columns={["Date", "Category", "Description", "Amount"]}>
+                {expenses.map((exp) => (
+                  <tr key={exp.id} className="border-b border-line last:border-0">
+                    <td className="px-3 py-2 text-xs text-muted">{formatDateIN(exp.incurredAt)}</td>
+                    <td className="px-3 py-2 text-xs font-semibold text-ink">
+                      {exp.category.replace("_", " ")}
+                    </td>
+                    <td className="px-3 py-2 text-xs text-ink">{exp.description}</td>
+                    <td className="px-3 py-2 text-xs font-bold tabular-nums text-danger">
+                      {formatRupees(exp.amountPaise)}
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </div>
+        </div>
+      </Card>
+    </div>
         </form>
 
         {batches.length === 0 ? (
@@ -215,12 +763,192 @@ export default async function LeaderPayoutsPage({
                         <Badge tone={isDraft ? "neutral" : "gold"}>
                           {isDraft ? "Calculated (Draft)" : "Finalized (Locked)"}
                         </Badge>
-                      </div>
+                        {/* Financial Transparency: Income & Expenditure + Monthly P&L */}
+      <Card
+        title="Income, Expenditure &amp; Profit / Loss Report"
+        subtitle="Transparent breakdown of group sales, raw material costs, labour costs, expenses, and monthly P&amp;L"
+      >
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <Stat label="Total Sales" value={<Money paise={finance.totalSalesPaise} />} />
+          <Stat label="Received Payments" value={<Money paise={finance.receivedPaymentsPaise} />} />
+          <Stat label="Raw Material Cost" value={<Money paise={finance.rawMaterialCostPaise} />} />
+          <Stat label="Labour Cost" value={<Money paise={finance.labourCostPaise} />} />
+          <Stat label="Est. Net Profit" value={<Money paise={finance.netProfitPaise} />} />
+        </div>
+
+        <form action={recordExpenseAction} className="mt-4 grid gap-2 rounded-[10px] border border-line bg-surface-low/60 p-3 sm:grid-cols-5">
+          <select name="category" aria-label="Expense category" className={inputClass}>
+            <option value="RAW_MATERIAL">Raw Material</option>
+            <option value="LABOUR">Labour</option>
+            <option value="PACKAGING">Packaging</option>
+            <option value="TRANSPORT">Transport</option>
+            <option value="UTILITIES">Utilities</option>
+            <option value="OTHER">Other</option>
+          </select>
+          <input
+            name="description"
+            required
+            placeholder="Expense description (e.g. Cotton yarn 50kg)"
+            className={`${inputClass} sm:col-span-2`}
+          />
+          <input
+            name="amount"
+            type="number"
+            min="1"
+            step="0.01"
+            required
+            placeholder="Amount (₹)"
+            className={inputClass}
+          />
+          <button
+            type="submit"
+            className="min-h-[44px] rounded-[8px] border border-teal bg-teal px-3 text-sm font-bold text-white hover:bg-teal-dark"
+          >
+            + Record Expense
+          </button>
+        </form>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Monthly Financial Report (Last 6 Months)
+            </p>
+            <Table columns={["Month", "Orders", "Revenue", "Expenses", "Est. Profit"]}>
+              {finance.monthlySeries.map((pt) => (
+                <tr key={pt.monthKey} className="border-b border-line last:border-0">
+                  <td className="px-3 py-2 text-sm font-semibold text-ink">{pt.label}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{pt.orderCount}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.revenuePaise)}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.expensePaise)}</td>
+                  <td className="px-3 py-2 text-sm font-bold tabular-nums text-teal">
+                    {formatRupees(pt.profitPaise)}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          </div>
+
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Recent Recorded Expenses
+            </p>
+            {expenses.length === 0 ? (
+              <p className="text-sm text-muted">No expenses recorded yet.</p>
+            ) : (
+              <Table columns={["Date", "Category", "Description", "Amount"]}>
+                {expenses.map((exp) => (
+                  <tr key={exp.id} className="border-b border-line last:border-0">
+                    <td className="px-3 py-2 text-xs text-muted">{formatDateIN(exp.incurredAt)}</td>
+                    <td className="px-3 py-2 text-xs font-semibold text-ink">
+                      {exp.category.replace("_", " ")}
+                    </td>
+                    <td className="px-3 py-2 text-xs text-ink">{exp.description}</td>
+                    <td className="px-3 py-2 text-xs font-bold tabular-nums text-danger">
+                      {formatRupees(exp.amountPaise)}
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </div>
+        </div>
+      </Card>
+    </div>
                       <p className="text-xs text-muted">
                         {formatDateIN(batch.periodStart)} – {formatDateIN(batch.periodEnd)} ·{" "}
                         {batch.finalizedAt ? `Finalized ${formatDateIN(batch.finalizedAt)}` : "Editable draft"}
                       </p>
-                    </div>
+                      {/* Financial Transparency: Income & Expenditure + Monthly P&L */}
+      <Card
+        title="Income, Expenditure &amp; Profit / Loss Report"
+        subtitle="Transparent breakdown of group sales, raw material costs, labour costs, expenses, and monthly P&amp;L"
+      >
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <Stat label="Total Sales" value={<Money paise={finance.totalSalesPaise} />} />
+          <Stat label="Received Payments" value={<Money paise={finance.receivedPaymentsPaise} />} />
+          <Stat label="Raw Material Cost" value={<Money paise={finance.rawMaterialCostPaise} />} />
+          <Stat label="Labour Cost" value={<Money paise={finance.labourCostPaise} />} />
+          <Stat label="Est. Net Profit" value={<Money paise={finance.netProfitPaise} />} />
+        </div>
+
+        <form action={recordExpenseAction} className="mt-4 grid gap-2 rounded-[10px] border border-line bg-surface-low/60 p-3 sm:grid-cols-5">
+          <select name="category" aria-label="Expense category" className={inputClass}>
+            <option value="RAW_MATERIAL">Raw Material</option>
+            <option value="LABOUR">Labour</option>
+            <option value="PACKAGING">Packaging</option>
+            <option value="TRANSPORT">Transport</option>
+            <option value="UTILITIES">Utilities</option>
+            <option value="OTHER">Other</option>
+          </select>
+          <input
+            name="description"
+            required
+            placeholder="Expense description (e.g. Cotton yarn 50kg)"
+            className={`${inputClass} sm:col-span-2`}
+          />
+          <input
+            name="amount"
+            type="number"
+            min="1"
+            step="0.01"
+            required
+            placeholder="Amount (₹)"
+            className={inputClass}
+          />
+          <button
+            type="submit"
+            className="min-h-[44px] rounded-[8px] border border-teal bg-teal px-3 text-sm font-bold text-white hover:bg-teal-dark"
+          >
+            + Record Expense
+          </button>
+        </form>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Monthly Financial Report (Last 6 Months)
+            </p>
+            <Table columns={["Month", "Orders", "Revenue", "Expenses", "Est. Profit"]}>
+              {finance.monthlySeries.map((pt) => (
+                <tr key={pt.monthKey} className="border-b border-line last:border-0">
+                  <td className="px-3 py-2 text-sm font-semibold text-ink">{pt.label}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{pt.orderCount}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.revenuePaise)}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.expensePaise)}</td>
+                  <td className="px-3 py-2 text-sm font-bold tabular-nums text-teal">
+                    {formatRupees(pt.profitPaise)}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          </div>
+
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Recent Recorded Expenses
+            </p>
+            {expenses.length === 0 ? (
+              <p className="text-sm text-muted">No expenses recorded yet.</p>
+            ) : (
+              <Table columns={["Date", "Category", "Description", "Amount"]}>
+                {expenses.map((exp) => (
+                  <tr key={exp.id} className="border-b border-line last:border-0">
+                    <td className="px-3 py-2 text-xs text-muted">{formatDateIN(exp.incurredAt)}</td>
+                    <td className="px-3 py-2 text-xs font-semibold text-ink">
+                      {exp.category.replace("_", " ")}
+                    </td>
+                    <td className="px-3 py-2 text-xs text-ink">{exp.description}</td>
+                    <td className="px-3 py-2 text-xs font-bold tabular-nums text-danger">
+                      {formatRupees(exp.amountPaise)}
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </div>
+        </div>
+      </Card>
+    </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <PrintReportButton />
                       <a
@@ -229,8 +957,188 @@ export default async function LeaderPayoutsPage({
                       >
                         Download CSV Report
                       </a>
-                    </div>
-                  </div>
+                      {/* Financial Transparency: Income & Expenditure + Monthly P&L */}
+      <Card
+        title="Income, Expenditure &amp; Profit / Loss Report"
+        subtitle="Transparent breakdown of group sales, raw material costs, labour costs, expenses, and monthly P&amp;L"
+      >
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <Stat label="Total Sales" value={<Money paise={finance.totalSalesPaise} />} />
+          <Stat label="Received Payments" value={<Money paise={finance.receivedPaymentsPaise} />} />
+          <Stat label="Raw Material Cost" value={<Money paise={finance.rawMaterialCostPaise} />} />
+          <Stat label="Labour Cost" value={<Money paise={finance.labourCostPaise} />} />
+          <Stat label="Est. Net Profit" value={<Money paise={finance.netProfitPaise} />} />
+        </div>
+
+        <form action={recordExpenseAction} className="mt-4 grid gap-2 rounded-[10px] border border-line bg-surface-low/60 p-3 sm:grid-cols-5">
+          <select name="category" aria-label="Expense category" className={inputClass}>
+            <option value="RAW_MATERIAL">Raw Material</option>
+            <option value="LABOUR">Labour</option>
+            <option value="PACKAGING">Packaging</option>
+            <option value="TRANSPORT">Transport</option>
+            <option value="UTILITIES">Utilities</option>
+            <option value="OTHER">Other</option>
+          </select>
+          <input
+            name="description"
+            required
+            placeholder="Expense description (e.g. Cotton yarn 50kg)"
+            className={`${inputClass} sm:col-span-2`}
+          />
+          <input
+            name="amount"
+            type="number"
+            min="1"
+            step="0.01"
+            required
+            placeholder="Amount (₹)"
+            className={inputClass}
+          />
+          <button
+            type="submit"
+            className="min-h-[44px] rounded-[8px] border border-teal bg-teal px-3 text-sm font-bold text-white hover:bg-teal-dark"
+          >
+            + Record Expense
+          </button>
+        </form>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Monthly Financial Report (Last 6 Months)
+            </p>
+            <Table columns={["Month", "Orders", "Revenue", "Expenses", "Est. Profit"]}>
+              {finance.monthlySeries.map((pt) => (
+                <tr key={pt.monthKey} className="border-b border-line last:border-0">
+                  <td className="px-3 py-2 text-sm font-semibold text-ink">{pt.label}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{pt.orderCount}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.revenuePaise)}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.expensePaise)}</td>
+                  <td className="px-3 py-2 text-sm font-bold tabular-nums text-teal">
+                    {formatRupees(pt.profitPaise)}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          </div>
+
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Recent Recorded Expenses
+            </p>
+            {expenses.length === 0 ? (
+              <p className="text-sm text-muted">No expenses recorded yet.</p>
+            ) : (
+              <Table columns={["Date", "Category", "Description", "Amount"]}>
+                {expenses.map((exp) => (
+                  <tr key={exp.id} className="border-b border-line last:border-0">
+                    <td className="px-3 py-2 text-xs text-muted">{formatDateIN(exp.incurredAt)}</td>
+                    <td className="px-3 py-2 text-xs font-semibold text-ink">
+                      {exp.category.replace("_", " ")}
+                    </td>
+                    <td className="px-3 py-2 text-xs text-ink">{exp.description}</td>
+                    <td className="px-3 py-2 text-xs font-bold tabular-nums text-danger">
+                      {formatRupees(exp.amountPaise)}
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </div>
+        </div>
+      </Card>
+    </div>
+                    {/* Financial Transparency: Income & Expenditure + Monthly P&L */}
+      <Card
+        title="Income, Expenditure &amp; Profit / Loss Report"
+        subtitle="Transparent breakdown of group sales, raw material costs, labour costs, expenses, and monthly P&amp;L"
+      >
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <Stat label="Total Sales" value={<Money paise={finance.totalSalesPaise} />} />
+          <Stat label="Received Payments" value={<Money paise={finance.receivedPaymentsPaise} />} />
+          <Stat label="Raw Material Cost" value={<Money paise={finance.rawMaterialCostPaise} />} />
+          <Stat label="Labour Cost" value={<Money paise={finance.labourCostPaise} />} />
+          <Stat label="Est. Net Profit" value={<Money paise={finance.netProfitPaise} />} />
+        </div>
+
+        <form action={recordExpenseAction} className="mt-4 grid gap-2 rounded-[10px] border border-line bg-surface-low/60 p-3 sm:grid-cols-5">
+          <select name="category" aria-label="Expense category" className={inputClass}>
+            <option value="RAW_MATERIAL">Raw Material</option>
+            <option value="LABOUR">Labour</option>
+            <option value="PACKAGING">Packaging</option>
+            <option value="TRANSPORT">Transport</option>
+            <option value="UTILITIES">Utilities</option>
+            <option value="OTHER">Other</option>
+          </select>
+          <input
+            name="description"
+            required
+            placeholder="Expense description (e.g. Cotton yarn 50kg)"
+            className={`${inputClass} sm:col-span-2`}
+          />
+          <input
+            name="amount"
+            type="number"
+            min="1"
+            step="0.01"
+            required
+            placeholder="Amount (₹)"
+            className={inputClass}
+          />
+          <button
+            type="submit"
+            className="min-h-[44px] rounded-[8px] border border-teal bg-teal px-3 text-sm font-bold text-white hover:bg-teal-dark"
+          >
+            + Record Expense
+          </button>
+        </form>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Monthly Financial Report (Last 6 Months)
+            </p>
+            <Table columns={["Month", "Orders", "Revenue", "Expenses", "Est. Profit"]}>
+              {finance.monthlySeries.map((pt) => (
+                <tr key={pt.monthKey} className="border-b border-line last:border-0">
+                  <td className="px-3 py-2 text-sm font-semibold text-ink">{pt.label}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{pt.orderCount}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.revenuePaise)}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.expensePaise)}</td>
+                  <td className="px-3 py-2 text-sm font-bold tabular-nums text-teal">
+                    {formatRupees(pt.profitPaise)}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          </div>
+
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Recent Recorded Expenses
+            </p>
+            {expenses.length === 0 ? (
+              <p className="text-sm text-muted">No expenses recorded yet.</p>
+            ) : (
+              <Table columns={["Date", "Category", "Description", "Amount"]}>
+                {expenses.map((exp) => (
+                  <tr key={exp.id} className="border-b border-line last:border-0">
+                    <td className="px-3 py-2 text-xs text-muted">{formatDateIN(exp.incurredAt)}</td>
+                    <td className="px-3 py-2 text-xs font-semibold text-ink">
+                      {exp.category.replace("_", " ")}
+                    </td>
+                    <td className="px-3 py-2 text-xs text-ink">{exp.description}</td>
+                    <td className="px-3 py-2 text-xs font-bold tabular-nums text-danger">
+                      {formatRupees(exp.amountPaise)}
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </div>
+        </div>
+      </Card>
+    </div>
 
                   {isDraft && exceedsFunds ? (
                     <div className="mt-3">
@@ -239,7 +1147,97 @@ export default async function LeaderPayoutsPage({
                         {formatRupees(availableFundsPaise)}). Record incoming buyer payments or deposits before
                         finalizing.
                       </Banner>
-                    </div>
+                      {/* Financial Transparency: Income & Expenditure + Monthly P&L */}
+      <Card
+        title="Income, Expenditure &amp; Profit / Loss Report"
+        subtitle="Transparent breakdown of group sales, raw material costs, labour costs, expenses, and monthly P&amp;L"
+      >
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <Stat label="Total Sales" value={<Money paise={finance.totalSalesPaise} />} />
+          <Stat label="Received Payments" value={<Money paise={finance.receivedPaymentsPaise} />} />
+          <Stat label="Raw Material Cost" value={<Money paise={finance.rawMaterialCostPaise} />} />
+          <Stat label="Labour Cost" value={<Money paise={finance.labourCostPaise} />} />
+          <Stat label="Est. Net Profit" value={<Money paise={finance.netProfitPaise} />} />
+        </div>
+
+        <form action={recordExpenseAction} className="mt-4 grid gap-2 rounded-[10px] border border-line bg-surface-low/60 p-3 sm:grid-cols-5">
+          <select name="category" aria-label="Expense category" className={inputClass}>
+            <option value="RAW_MATERIAL">Raw Material</option>
+            <option value="LABOUR">Labour</option>
+            <option value="PACKAGING">Packaging</option>
+            <option value="TRANSPORT">Transport</option>
+            <option value="UTILITIES">Utilities</option>
+            <option value="OTHER">Other</option>
+          </select>
+          <input
+            name="description"
+            required
+            placeholder="Expense description (e.g. Cotton yarn 50kg)"
+            className={`${inputClass} sm:col-span-2`}
+          />
+          <input
+            name="amount"
+            type="number"
+            min="1"
+            step="0.01"
+            required
+            placeholder="Amount (₹)"
+            className={inputClass}
+          />
+          <button
+            type="submit"
+            className="min-h-[44px] rounded-[8px] border border-teal bg-teal px-3 text-sm font-bold text-white hover:bg-teal-dark"
+          >
+            + Record Expense
+          </button>
+        </form>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Monthly Financial Report (Last 6 Months)
+            </p>
+            <Table columns={["Month", "Orders", "Revenue", "Expenses", "Est. Profit"]}>
+              {finance.monthlySeries.map((pt) => (
+                <tr key={pt.monthKey} className="border-b border-line last:border-0">
+                  <td className="px-3 py-2 text-sm font-semibold text-ink">{pt.label}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{pt.orderCount}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.revenuePaise)}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.expensePaise)}</td>
+                  <td className="px-3 py-2 text-sm font-bold tabular-nums text-teal">
+                    {formatRupees(pt.profitPaise)}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          </div>
+
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Recent Recorded Expenses
+            </p>
+            {expenses.length === 0 ? (
+              <p className="text-sm text-muted">No expenses recorded yet.</p>
+            ) : (
+              <Table columns={["Date", "Category", "Description", "Amount"]}>
+                {expenses.map((exp) => (
+                  <tr key={exp.id} className="border-b border-line last:border-0">
+                    <td className="px-3 py-2 text-xs text-muted">{formatDateIN(exp.incurredAt)}</td>
+                    <td className="px-3 py-2 text-xs font-semibold text-ink">
+                      {exp.category.replace("_", " ")}
+                    </td>
+                    <td className="px-3 py-2 text-xs text-ink">{exp.description}</td>
+                    <td className="px-3 py-2 text-xs font-bold tabular-nums text-danger">
+                      {formatRupees(exp.amountPaise)}
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </div>
+        </div>
+      </Card>
+    </div>
                   ) : null}
 
                   <div className="mt-3">
@@ -279,7 +1277,97 @@ export default async function LeaderPayoutsPage({
                                 <p className="mt-1 font-mono text-[11px] text-muted">
                                   UTR: {item.utr} · {formatDateIN(item.paidAt)}
                                 </p>
-                              </div>
+                                {/* Financial Transparency: Income & Expenditure + Monthly P&L */}
+      <Card
+        title="Income, Expenditure &amp; Profit / Loss Report"
+        subtitle="Transparent breakdown of group sales, raw material costs, labour costs, expenses, and monthly P&amp;L"
+      >
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <Stat label="Total Sales" value={<Money paise={finance.totalSalesPaise} />} />
+          <Stat label="Received Payments" value={<Money paise={finance.receivedPaymentsPaise} />} />
+          <Stat label="Raw Material Cost" value={<Money paise={finance.rawMaterialCostPaise} />} />
+          <Stat label="Labour Cost" value={<Money paise={finance.labourCostPaise} />} />
+          <Stat label="Est. Net Profit" value={<Money paise={finance.netProfitPaise} />} />
+        </div>
+
+        <form action={recordExpenseAction} className="mt-4 grid gap-2 rounded-[10px] border border-line bg-surface-low/60 p-3 sm:grid-cols-5">
+          <select name="category" aria-label="Expense category" className={inputClass}>
+            <option value="RAW_MATERIAL">Raw Material</option>
+            <option value="LABOUR">Labour</option>
+            <option value="PACKAGING">Packaging</option>
+            <option value="TRANSPORT">Transport</option>
+            <option value="UTILITIES">Utilities</option>
+            <option value="OTHER">Other</option>
+          </select>
+          <input
+            name="description"
+            required
+            placeholder="Expense description (e.g. Cotton yarn 50kg)"
+            className={`${inputClass} sm:col-span-2`}
+          />
+          <input
+            name="amount"
+            type="number"
+            min="1"
+            step="0.01"
+            required
+            placeholder="Amount (₹)"
+            className={inputClass}
+          />
+          <button
+            type="submit"
+            className="min-h-[44px] rounded-[8px] border border-teal bg-teal px-3 text-sm font-bold text-white hover:bg-teal-dark"
+          >
+            + Record Expense
+          </button>
+        </form>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Monthly Financial Report (Last 6 Months)
+            </p>
+            <Table columns={["Month", "Orders", "Revenue", "Expenses", "Est. Profit"]}>
+              {finance.monthlySeries.map((pt) => (
+                <tr key={pt.monthKey} className="border-b border-line last:border-0">
+                  <td className="px-3 py-2 text-sm font-semibold text-ink">{pt.label}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{pt.orderCount}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.revenuePaise)}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.expensePaise)}</td>
+                  <td className="px-3 py-2 text-sm font-bold tabular-nums text-teal">
+                    {formatRupees(pt.profitPaise)}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          </div>
+
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Recent Recorded Expenses
+            </p>
+            {expenses.length === 0 ? (
+              <p className="text-sm text-muted">No expenses recorded yet.</p>
+            ) : (
+              <Table columns={["Date", "Category", "Description", "Amount"]}>
+                {expenses.map((exp) => (
+                  <tr key={exp.id} className="border-b border-line last:border-0">
+                    <td className="px-3 py-2 text-xs text-muted">{formatDateIN(exp.incurredAt)}</td>
+                    <td className="px-3 py-2 text-xs font-semibold text-ink">
+                      {exp.category.replace("_", " ")}
+                    </td>
+                    <td className="px-3 py-2 text-xs text-ink">{exp.description}</td>
+                    <td className="px-3 py-2 text-xs font-bold tabular-nums text-danger">
+                      {formatRupees(exp.amountPaise)}
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </div>
+        </div>
+      </Card>
+    </div>
                             ) : (
                               <div className="space-y-1.5">
                                 <Badge tone={item.transferStatus === "FAILED" ? "danger" : "warning"}>
@@ -307,13 +1395,193 @@ export default async function LeaderPayoutsPage({
                                     Mark Paid
                                   </button>
                                 </form>
-                              </div>
+                                {/* Financial Transparency: Income & Expenditure + Monthly P&L */}
+      <Card
+        title="Income, Expenditure &amp; Profit / Loss Report"
+        subtitle="Transparent breakdown of group sales, raw material costs, labour costs, expenses, and monthly P&amp;L"
+      >
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <Stat label="Total Sales" value={<Money paise={finance.totalSalesPaise} />} />
+          <Stat label="Received Payments" value={<Money paise={finance.receivedPaymentsPaise} />} />
+          <Stat label="Raw Material Cost" value={<Money paise={finance.rawMaterialCostPaise} />} />
+          <Stat label="Labour Cost" value={<Money paise={finance.labourCostPaise} />} />
+          <Stat label="Est. Net Profit" value={<Money paise={finance.netProfitPaise} />} />
+        </div>
+
+        <form action={recordExpenseAction} className="mt-4 grid gap-2 rounded-[10px] border border-line bg-surface-low/60 p-3 sm:grid-cols-5">
+          <select name="category" aria-label="Expense category" className={inputClass}>
+            <option value="RAW_MATERIAL">Raw Material</option>
+            <option value="LABOUR">Labour</option>
+            <option value="PACKAGING">Packaging</option>
+            <option value="TRANSPORT">Transport</option>
+            <option value="UTILITIES">Utilities</option>
+            <option value="OTHER">Other</option>
+          </select>
+          <input
+            name="description"
+            required
+            placeholder="Expense description (e.g. Cotton yarn 50kg)"
+            className={`${inputClass} sm:col-span-2`}
+          />
+          <input
+            name="amount"
+            type="number"
+            min="1"
+            step="0.01"
+            required
+            placeholder="Amount (₹)"
+            className={inputClass}
+          />
+          <button
+            type="submit"
+            className="min-h-[44px] rounded-[8px] border border-teal bg-teal px-3 text-sm font-bold text-white hover:bg-teal-dark"
+          >
+            + Record Expense
+          </button>
+        </form>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Monthly Financial Report (Last 6 Months)
+            </p>
+            <Table columns={["Month", "Orders", "Revenue", "Expenses", "Est. Profit"]}>
+              {finance.monthlySeries.map((pt) => (
+                <tr key={pt.monthKey} className="border-b border-line last:border-0">
+                  <td className="px-3 py-2 text-sm font-semibold text-ink">{pt.label}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{pt.orderCount}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.revenuePaise)}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.expensePaise)}</td>
+                  <td className="px-3 py-2 text-sm font-bold tabular-nums text-teal">
+                    {formatRupees(pt.profitPaise)}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          </div>
+
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Recent Recorded Expenses
+            </p>
+            {expenses.length === 0 ? (
+              <p className="text-sm text-muted">No expenses recorded yet.</p>
+            ) : (
+              <Table columns={["Date", "Category", "Description", "Amount"]}>
+                {expenses.map((exp) => (
+                  <tr key={exp.id} className="border-b border-line last:border-0">
+                    <td className="px-3 py-2 text-xs text-muted">{formatDateIN(exp.incurredAt)}</td>
+                    <td className="px-3 py-2 text-xs font-semibold text-ink">
+                      {exp.category.replace("_", " ")}
+                    </td>
+                    <td className="px-3 py-2 text-xs text-ink">{exp.description}</td>
+                    <td className="px-3 py-2 text-xs font-bold tabular-nums text-danger">
+                      {formatRupees(exp.amountPaise)}
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </div>
+        </div>
+      </Card>
+    </div>
                             )}
                           </td>
                         </tr>
                       ))}
                     </Table>
-                  </div>
+                    {/* Financial Transparency: Income & Expenditure + Monthly P&L */}
+      <Card
+        title="Income, Expenditure &amp; Profit / Loss Report"
+        subtitle="Transparent breakdown of group sales, raw material costs, labour costs, expenses, and monthly P&amp;L"
+      >
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <Stat label="Total Sales" value={<Money paise={finance.totalSalesPaise} />} />
+          <Stat label="Received Payments" value={<Money paise={finance.receivedPaymentsPaise} />} />
+          <Stat label="Raw Material Cost" value={<Money paise={finance.rawMaterialCostPaise} />} />
+          <Stat label="Labour Cost" value={<Money paise={finance.labourCostPaise} />} />
+          <Stat label="Est. Net Profit" value={<Money paise={finance.netProfitPaise} />} />
+        </div>
+
+        <form action={recordExpenseAction} className="mt-4 grid gap-2 rounded-[10px] border border-line bg-surface-low/60 p-3 sm:grid-cols-5">
+          <select name="category" aria-label="Expense category" className={inputClass}>
+            <option value="RAW_MATERIAL">Raw Material</option>
+            <option value="LABOUR">Labour</option>
+            <option value="PACKAGING">Packaging</option>
+            <option value="TRANSPORT">Transport</option>
+            <option value="UTILITIES">Utilities</option>
+            <option value="OTHER">Other</option>
+          </select>
+          <input
+            name="description"
+            required
+            placeholder="Expense description (e.g. Cotton yarn 50kg)"
+            className={`${inputClass} sm:col-span-2`}
+          />
+          <input
+            name="amount"
+            type="number"
+            min="1"
+            step="0.01"
+            required
+            placeholder="Amount (₹)"
+            className={inputClass}
+          />
+          <button
+            type="submit"
+            className="min-h-[44px] rounded-[8px] border border-teal bg-teal px-3 text-sm font-bold text-white hover:bg-teal-dark"
+          >
+            + Record Expense
+          </button>
+        </form>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Monthly Financial Report (Last 6 Months)
+            </p>
+            <Table columns={["Month", "Orders", "Revenue", "Expenses", "Est. Profit"]}>
+              {finance.monthlySeries.map((pt) => (
+                <tr key={pt.monthKey} className="border-b border-line last:border-0">
+                  <td className="px-3 py-2 text-sm font-semibold text-ink">{pt.label}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{pt.orderCount}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.revenuePaise)}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.expensePaise)}</td>
+                  <td className="px-3 py-2 text-sm font-bold tabular-nums text-teal">
+                    {formatRupees(pt.profitPaise)}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          </div>
+
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Recent Recorded Expenses
+            </p>
+            {expenses.length === 0 ? (
+              <p className="text-sm text-muted">No expenses recorded yet.</p>
+            ) : (
+              <Table columns={["Date", "Category", "Description", "Amount"]}>
+                {expenses.map((exp) => (
+                  <tr key={exp.id} className="border-b border-line last:border-0">
+                    <td className="px-3 py-2 text-xs text-muted">{formatDateIN(exp.incurredAt)}</td>
+                    <td className="px-3 py-2 text-xs font-semibold text-ink">
+                      {exp.category.replace("_", " ")}
+                    </td>
+                    <td className="px-3 py-2 text-xs text-ink">{exp.description}</td>
+                    <td className="px-3 py-2 text-xs font-bold tabular-nums text-danger">
+                      {formatRupees(exp.amountPaise)}
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </div>
+        </div>
+      </Card>
+    </div>
 
                   {batch.adjustments.length > 0 ? (
                     <div className="mt-3 rounded-[8px] border border-line bg-surface-low p-3 text-xs">
@@ -327,7 +1595,97 @@ export default async function LeaderPayoutsPage({
                           </li>
                         ))}
                       </ul>
-                    </div>
+                      {/* Financial Transparency: Income & Expenditure + Monthly P&L */}
+      <Card
+        title="Income, Expenditure &amp; Profit / Loss Report"
+        subtitle="Transparent breakdown of group sales, raw material costs, labour costs, expenses, and monthly P&amp;L"
+      >
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <Stat label="Total Sales" value={<Money paise={finance.totalSalesPaise} />} />
+          <Stat label="Received Payments" value={<Money paise={finance.receivedPaymentsPaise} />} />
+          <Stat label="Raw Material Cost" value={<Money paise={finance.rawMaterialCostPaise} />} />
+          <Stat label="Labour Cost" value={<Money paise={finance.labourCostPaise} />} />
+          <Stat label="Est. Net Profit" value={<Money paise={finance.netProfitPaise} />} />
+        </div>
+
+        <form action={recordExpenseAction} className="mt-4 grid gap-2 rounded-[10px] border border-line bg-surface-low/60 p-3 sm:grid-cols-5">
+          <select name="category" aria-label="Expense category" className={inputClass}>
+            <option value="RAW_MATERIAL">Raw Material</option>
+            <option value="LABOUR">Labour</option>
+            <option value="PACKAGING">Packaging</option>
+            <option value="TRANSPORT">Transport</option>
+            <option value="UTILITIES">Utilities</option>
+            <option value="OTHER">Other</option>
+          </select>
+          <input
+            name="description"
+            required
+            placeholder="Expense description (e.g. Cotton yarn 50kg)"
+            className={`${inputClass} sm:col-span-2`}
+          />
+          <input
+            name="amount"
+            type="number"
+            min="1"
+            step="0.01"
+            required
+            placeholder="Amount (₹)"
+            className={inputClass}
+          />
+          <button
+            type="submit"
+            className="min-h-[44px] rounded-[8px] border border-teal bg-teal px-3 text-sm font-bold text-white hover:bg-teal-dark"
+          >
+            + Record Expense
+          </button>
+        </form>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Monthly Financial Report (Last 6 Months)
+            </p>
+            <Table columns={["Month", "Orders", "Revenue", "Expenses", "Est. Profit"]}>
+              {finance.monthlySeries.map((pt) => (
+                <tr key={pt.monthKey} className="border-b border-line last:border-0">
+                  <td className="px-3 py-2 text-sm font-semibold text-ink">{pt.label}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{pt.orderCount}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.revenuePaise)}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.expensePaise)}</td>
+                  <td className="px-3 py-2 text-sm font-bold tabular-nums text-teal">
+                    {formatRupees(pt.profitPaise)}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          </div>
+
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Recent Recorded Expenses
+            </p>
+            {expenses.length === 0 ? (
+              <p className="text-sm text-muted">No expenses recorded yet.</p>
+            ) : (
+              <Table columns={["Date", "Category", "Description", "Amount"]}>
+                {expenses.map((exp) => (
+                  <tr key={exp.id} className="border-b border-line last:border-0">
+                    <td className="px-3 py-2 text-xs text-muted">{formatDateIN(exp.incurredAt)}</td>
+                    <td className="px-3 py-2 text-xs font-semibold text-ink">
+                      {exp.category.replace("_", " ")}
+                    </td>
+                    <td className="px-3 py-2 text-xs text-ink">{exp.description}</td>
+                    <td className="px-3 py-2 text-xs font-bold tabular-nums text-danger">
+                      {formatRupees(exp.amountPaise)}
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </div>
+        </div>
+      </Card>
+    </div>
                   ) : null}
 
                   {isDraft ? (
@@ -376,12 +1734,282 @@ export default async function LeaderPayoutsPage({
                         exceedsFunds={exceedsFunds}
                         action={finalizePayoutBatchAction}
                       />
-                    </div>
+                      {/* Financial Transparency: Income & Expenditure + Monthly P&L */}
+      <Card
+        title="Income, Expenditure &amp; Profit / Loss Report"
+        subtitle="Transparent breakdown of group sales, raw material costs, labour costs, expenses, and monthly P&amp;L"
+      >
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <Stat label="Total Sales" value={<Money paise={finance.totalSalesPaise} />} />
+          <Stat label="Received Payments" value={<Money paise={finance.receivedPaymentsPaise} />} />
+          <Stat label="Raw Material Cost" value={<Money paise={finance.rawMaterialCostPaise} />} />
+          <Stat label="Labour Cost" value={<Money paise={finance.labourCostPaise} />} />
+          <Stat label="Est. Net Profit" value={<Money paise={finance.netProfitPaise} />} />
+        </div>
+
+        <form action={recordExpenseAction} className="mt-4 grid gap-2 rounded-[10px] border border-line bg-surface-low/60 p-3 sm:grid-cols-5">
+          <select name="category" aria-label="Expense category" className={inputClass}>
+            <option value="RAW_MATERIAL">Raw Material</option>
+            <option value="LABOUR">Labour</option>
+            <option value="PACKAGING">Packaging</option>
+            <option value="TRANSPORT">Transport</option>
+            <option value="UTILITIES">Utilities</option>
+            <option value="OTHER">Other</option>
+          </select>
+          <input
+            name="description"
+            required
+            placeholder="Expense description (e.g. Cotton yarn 50kg)"
+            className={`${inputClass} sm:col-span-2`}
+          />
+          <input
+            name="amount"
+            type="number"
+            min="1"
+            step="0.01"
+            required
+            placeholder="Amount (₹)"
+            className={inputClass}
+          />
+          <button
+            type="submit"
+            className="min-h-[44px] rounded-[8px] border border-teal bg-teal px-3 text-sm font-bold text-white hover:bg-teal-dark"
+          >
+            + Record Expense
+          </button>
+        </form>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Monthly Financial Report (Last 6 Months)
+            </p>
+            <Table columns={["Month", "Orders", "Revenue", "Expenses", "Est. Profit"]}>
+              {finance.monthlySeries.map((pt) => (
+                <tr key={pt.monthKey} className="border-b border-line last:border-0">
+                  <td className="px-3 py-2 text-sm font-semibold text-ink">{pt.label}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{pt.orderCount}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.revenuePaise)}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.expensePaise)}</td>
+                  <td className="px-3 py-2 text-sm font-bold tabular-nums text-teal">
+                    {formatRupees(pt.profitPaise)}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          </div>
+
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Recent Recorded Expenses
+            </p>
+            {expenses.length === 0 ? (
+              <p className="text-sm text-muted">No expenses recorded yet.</p>
+            ) : (
+              <Table columns={["Date", "Category", "Description", "Amount"]}>
+                {expenses.map((exp) => (
+                  <tr key={exp.id} className="border-b border-line last:border-0">
+                    <td className="px-3 py-2 text-xs text-muted">{formatDateIN(exp.incurredAt)}</td>
+                    <td className="px-3 py-2 text-xs font-semibold text-ink">
+                      {exp.category.replace("_", " ")}
+                    </td>
+                    <td className="px-3 py-2 text-xs text-ink">{exp.description}</td>
+                    <td className="px-3 py-2 text-xs font-bold tabular-nums text-danger">
+                      {formatRupees(exp.amountPaise)}
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </div>
+        </div>
+      </Card>
+    </div>
                   ) : null}
-                </div>
+                  {/* Financial Transparency: Income & Expenditure + Monthly P&L */}
+      <Card
+        title="Income, Expenditure &amp; Profit / Loss Report"
+        subtitle="Transparent breakdown of group sales, raw material costs, labour costs, expenses, and monthly P&amp;L"
+      >
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <Stat label="Total Sales" value={<Money paise={finance.totalSalesPaise} />} />
+          <Stat label="Received Payments" value={<Money paise={finance.receivedPaymentsPaise} />} />
+          <Stat label="Raw Material Cost" value={<Money paise={finance.rawMaterialCostPaise} />} />
+          <Stat label="Labour Cost" value={<Money paise={finance.labourCostPaise} />} />
+          <Stat label="Est. Net Profit" value={<Money paise={finance.netProfitPaise} />} />
+        </div>
+
+        <form action={recordExpenseAction} className="mt-4 grid gap-2 rounded-[10px] border border-line bg-surface-low/60 p-3 sm:grid-cols-5">
+          <select name="category" aria-label="Expense category" className={inputClass}>
+            <option value="RAW_MATERIAL">Raw Material</option>
+            <option value="LABOUR">Labour</option>
+            <option value="PACKAGING">Packaging</option>
+            <option value="TRANSPORT">Transport</option>
+            <option value="UTILITIES">Utilities</option>
+            <option value="OTHER">Other</option>
+          </select>
+          <input
+            name="description"
+            required
+            placeholder="Expense description (e.g. Cotton yarn 50kg)"
+            className={`${inputClass} sm:col-span-2`}
+          />
+          <input
+            name="amount"
+            type="number"
+            min="1"
+            step="0.01"
+            required
+            placeholder="Amount (₹)"
+            className={inputClass}
+          />
+          <button
+            type="submit"
+            className="min-h-[44px] rounded-[8px] border border-teal bg-teal px-3 text-sm font-bold text-white hover:bg-teal-dark"
+          >
+            + Record Expense
+          </button>
+        </form>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Monthly Financial Report (Last 6 Months)
+            </p>
+            <Table columns={["Month", "Orders", "Revenue", "Expenses", "Est. Profit"]}>
+              {finance.monthlySeries.map((pt) => (
+                <tr key={pt.monthKey} className="border-b border-line last:border-0">
+                  <td className="px-3 py-2 text-sm font-semibold text-ink">{pt.label}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{pt.orderCount}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.revenuePaise)}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.expensePaise)}</td>
+                  <td className="px-3 py-2 text-sm font-bold tabular-nums text-teal">
+                    {formatRupees(pt.profitPaise)}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          </div>
+
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Recent Recorded Expenses
+            </p>
+            {expenses.length === 0 ? (
+              <p className="text-sm text-muted">No expenses recorded yet.</p>
+            ) : (
+              <Table columns={["Date", "Category", "Description", "Amount"]}>
+                {expenses.map((exp) => (
+                  <tr key={exp.id} className="border-b border-line last:border-0">
+                    <td className="px-3 py-2 text-xs text-muted">{formatDateIN(exp.incurredAt)}</td>
+                    <td className="px-3 py-2 text-xs font-semibold text-ink">
+                      {exp.category.replace("_", " ")}
+                    </td>
+                    <td className="px-3 py-2 text-xs text-ink">{exp.description}</td>
+                    <td className="px-3 py-2 text-xs font-bold tabular-nums text-danger">
+                      {formatRupees(exp.amountPaise)}
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </div>
+        </div>
+      </Card>
+    </div>
               );
             })}
+            {/* Financial Transparency: Income & Expenditure + Monthly P&L */}
+      <Card
+        title="Income, Expenditure &amp; Profit / Loss Report"
+        subtitle="Transparent breakdown of group sales, raw material costs, labour costs, expenses, and monthly P&amp;L"
+      >
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <Stat label="Total Sales" value={<Money paise={finance.totalSalesPaise} />} />
+          <Stat label="Received Payments" value={<Money paise={finance.receivedPaymentsPaise} />} />
+          <Stat label="Raw Material Cost" value={<Money paise={finance.rawMaterialCostPaise} />} />
+          <Stat label="Labour Cost" value={<Money paise={finance.labourCostPaise} />} />
+          <Stat label="Est. Net Profit" value={<Money paise={finance.netProfitPaise} />} />
+        </div>
+
+        <form action={recordExpenseAction} className="mt-4 grid gap-2 rounded-[10px] border border-line bg-surface-low/60 p-3 sm:grid-cols-5">
+          <select name="category" aria-label="Expense category" className={inputClass}>
+            <option value="RAW_MATERIAL">Raw Material</option>
+            <option value="LABOUR">Labour</option>
+            <option value="PACKAGING">Packaging</option>
+            <option value="TRANSPORT">Transport</option>
+            <option value="UTILITIES">Utilities</option>
+            <option value="OTHER">Other</option>
+          </select>
+          <input
+            name="description"
+            required
+            placeholder="Expense description (e.g. Cotton yarn 50kg)"
+            className={`${inputClass} sm:col-span-2`}
+          />
+          <input
+            name="amount"
+            type="number"
+            min="1"
+            step="0.01"
+            required
+            placeholder="Amount (₹)"
+            className={inputClass}
+          />
+          <button
+            type="submit"
+            className="min-h-[44px] rounded-[8px] border border-teal bg-teal px-3 text-sm font-bold text-white hover:bg-teal-dark"
+          >
+            + Record Expense
+          </button>
+        </form>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Monthly Financial Report (Last 6 Months)
+            </p>
+            <Table columns={["Month", "Orders", "Revenue", "Expenses", "Est. Profit"]}>
+              {finance.monthlySeries.map((pt) => (
+                <tr key={pt.monthKey} className="border-b border-line last:border-0">
+                  <td className="px-3 py-2 text-sm font-semibold text-ink">{pt.label}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{pt.orderCount}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.revenuePaise)}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.expensePaise)}</td>
+                  <td className="px-3 py-2 text-sm font-bold tabular-nums text-teal">
+                    {formatRupees(pt.profitPaise)}
+                  </td>
+                </tr>
+              ))}
+            </Table>
           </div>
+
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Recent Recorded Expenses
+            </p>
+            {expenses.length === 0 ? (
+              <p className="text-sm text-muted">No expenses recorded yet.</p>
+            ) : (
+              <Table columns={["Date", "Category", "Description", "Amount"]}>
+                {expenses.map((exp) => (
+                  <tr key={exp.id} className="border-b border-line last:border-0">
+                    <td className="px-3 py-2 text-xs text-muted">{formatDateIN(exp.incurredAt)}</td>
+                    <td className="px-3 py-2 text-xs font-semibold text-ink">
+                      {exp.category.replace("_", " ")}
+                    </td>
+                    <td className="px-3 py-2 text-xs text-ink">{exp.description}</td>
+                    <td className="px-3 py-2 text-xs font-bold tabular-nums text-danger">
+                      {formatRupees(exp.amountPaise)}
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </div>
+        </div>
+      </Card>
+    </div>
         )}
       </Card>
 
@@ -414,7 +2042,97 @@ export default async function LeaderPayoutsPage({
                   className={inputClass}
                 />
               </label>
-            </div>
+              {/* Financial Transparency: Income & Expenditure + Monthly P&L */}
+      <Card
+        title="Income, Expenditure &amp; Profit / Loss Report"
+        subtitle="Transparent breakdown of group sales, raw material costs, labour costs, expenses, and monthly P&amp;L"
+      >
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <Stat label="Total Sales" value={<Money paise={finance.totalSalesPaise} />} />
+          <Stat label="Received Payments" value={<Money paise={finance.receivedPaymentsPaise} />} />
+          <Stat label="Raw Material Cost" value={<Money paise={finance.rawMaterialCostPaise} />} />
+          <Stat label="Labour Cost" value={<Money paise={finance.labourCostPaise} />} />
+          <Stat label="Est. Net Profit" value={<Money paise={finance.netProfitPaise} />} />
+        </div>
+
+        <form action={recordExpenseAction} className="mt-4 grid gap-2 rounded-[10px] border border-line bg-surface-low/60 p-3 sm:grid-cols-5">
+          <select name="category" aria-label="Expense category" className={inputClass}>
+            <option value="RAW_MATERIAL">Raw Material</option>
+            <option value="LABOUR">Labour</option>
+            <option value="PACKAGING">Packaging</option>
+            <option value="TRANSPORT">Transport</option>
+            <option value="UTILITIES">Utilities</option>
+            <option value="OTHER">Other</option>
+          </select>
+          <input
+            name="description"
+            required
+            placeholder="Expense description (e.g. Cotton yarn 50kg)"
+            className={`${inputClass} sm:col-span-2`}
+          />
+          <input
+            name="amount"
+            type="number"
+            min="1"
+            step="0.01"
+            required
+            placeholder="Amount (₹)"
+            className={inputClass}
+          />
+          <button
+            type="submit"
+            className="min-h-[44px] rounded-[8px] border border-teal bg-teal px-3 text-sm font-bold text-white hover:bg-teal-dark"
+          >
+            + Record Expense
+          </button>
+        </form>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Monthly Financial Report (Last 6 Months)
+            </p>
+            <Table columns={["Month", "Orders", "Revenue", "Expenses", "Est. Profit"]}>
+              {finance.monthlySeries.map((pt) => (
+                <tr key={pt.monthKey} className="border-b border-line last:border-0">
+                  <td className="px-3 py-2 text-sm font-semibold text-ink">{pt.label}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{pt.orderCount}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.revenuePaise)}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.expensePaise)}</td>
+                  <td className="px-3 py-2 text-sm font-bold tabular-nums text-teal">
+                    {formatRupees(pt.profitPaise)}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          </div>
+
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Recent Recorded Expenses
+            </p>
+            {expenses.length === 0 ? (
+              <p className="text-sm text-muted">No expenses recorded yet.</p>
+            ) : (
+              <Table columns={["Date", "Category", "Description", "Amount"]}>
+                {expenses.map((exp) => (
+                  <tr key={exp.id} className="border-b border-line last:border-0">
+                    <td className="px-3 py-2 text-xs text-muted">{formatDateIN(exp.incurredAt)}</td>
+                    <td className="px-3 py-2 text-xs font-semibold text-ink">
+                      {exp.category.replace("_", " ")}
+                    </td>
+                    <td className="px-3 py-2 text-xs text-ink">{exp.description}</td>
+                    <td className="px-3 py-2 text-xs font-bold tabular-nums text-danger">
+                      {formatRupees(exp.amountPaise)}
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </div>
+        </div>
+      </Card>
+    </div>
             <div className="grid gap-3 sm:grid-cols-3">
               <label className="block">
                 <span className="mb-1 block text-sm font-semibold text-ink">Account Number</span>
@@ -445,7 +2163,97 @@ export default async function LeaderPayoutsPage({
                   className={inputClass}
                 />
               </label>
-            </div>
+              {/* Financial Transparency: Income & Expenditure + Monthly P&L */}
+      <Card
+        title="Income, Expenditure &amp; Profit / Loss Report"
+        subtitle="Transparent breakdown of group sales, raw material costs, labour costs, expenses, and monthly P&amp;L"
+      >
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <Stat label="Total Sales" value={<Money paise={finance.totalSalesPaise} />} />
+          <Stat label="Received Payments" value={<Money paise={finance.receivedPaymentsPaise} />} />
+          <Stat label="Raw Material Cost" value={<Money paise={finance.rawMaterialCostPaise} />} />
+          <Stat label="Labour Cost" value={<Money paise={finance.labourCostPaise} />} />
+          <Stat label="Est. Net Profit" value={<Money paise={finance.netProfitPaise} />} />
+        </div>
+
+        <form action={recordExpenseAction} className="mt-4 grid gap-2 rounded-[10px] border border-line bg-surface-low/60 p-3 sm:grid-cols-5">
+          <select name="category" aria-label="Expense category" className={inputClass}>
+            <option value="RAW_MATERIAL">Raw Material</option>
+            <option value="LABOUR">Labour</option>
+            <option value="PACKAGING">Packaging</option>
+            <option value="TRANSPORT">Transport</option>
+            <option value="UTILITIES">Utilities</option>
+            <option value="OTHER">Other</option>
+          </select>
+          <input
+            name="description"
+            required
+            placeholder="Expense description (e.g. Cotton yarn 50kg)"
+            className={`${inputClass} sm:col-span-2`}
+          />
+          <input
+            name="amount"
+            type="number"
+            min="1"
+            step="0.01"
+            required
+            placeholder="Amount (₹)"
+            className={inputClass}
+          />
+          <button
+            type="submit"
+            className="min-h-[44px] rounded-[8px] border border-teal bg-teal px-3 text-sm font-bold text-white hover:bg-teal-dark"
+          >
+            + Record Expense
+          </button>
+        </form>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Monthly Financial Report (Last 6 Months)
+            </p>
+            <Table columns={["Month", "Orders", "Revenue", "Expenses", "Est. Profit"]}>
+              {finance.monthlySeries.map((pt) => (
+                <tr key={pt.monthKey} className="border-b border-line last:border-0">
+                  <td className="px-3 py-2 text-sm font-semibold text-ink">{pt.label}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{pt.orderCount}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.revenuePaise)}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.expensePaise)}</td>
+                  <td className="px-3 py-2 text-sm font-bold tabular-nums text-teal">
+                    {formatRupees(pt.profitPaise)}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          </div>
+
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Recent Recorded Expenses
+            </p>
+            {expenses.length === 0 ? (
+              <p className="text-sm text-muted">No expenses recorded yet.</p>
+            ) : (
+              <Table columns={["Date", "Category", "Description", "Amount"]}>
+                {expenses.map((exp) => (
+                  <tr key={exp.id} className="border-b border-line last:border-0">
+                    <td className="px-3 py-2 text-xs text-muted">{formatDateIN(exp.incurredAt)}</td>
+                    <td className="px-3 py-2 text-xs font-semibold text-ink">
+                      {exp.category.replace("_", " ")}
+                    </td>
+                    <td className="px-3 py-2 text-xs text-ink">{exp.description}</td>
+                    <td className="px-3 py-2 text-xs font-bold tabular-nums text-danger">
+                      {formatRupees(exp.amountPaise)}
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </div>
+        </div>
+      </Card>
+    </div>
             <button
               type="submit"
               className="min-h-[44px] rounded-[8px] border border-teal bg-teal px-4 text-sm font-semibold text-white transition-colors hover:bg-teal-dark"
@@ -462,8 +2270,188 @@ export default async function LeaderPayoutsPage({
             />
             <p className="mt-2 font-mono text-xs font-semibold text-teal">{effectiveUpi}</p>
             <p className="text-xs text-muted">Shared with all members</p>
+            {/* Financial Transparency: Income & Expenditure + Monthly P&L */}
+      <Card
+        title="Income, Expenditure &amp; Profit / Loss Report"
+        subtitle="Transparent breakdown of group sales, raw material costs, labour costs, expenses, and monthly P&amp;L"
+      >
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <Stat label="Total Sales" value={<Money paise={finance.totalSalesPaise} />} />
+          <Stat label="Received Payments" value={<Money paise={finance.receivedPaymentsPaise} />} />
+          <Stat label="Raw Material Cost" value={<Money paise={finance.rawMaterialCostPaise} />} />
+          <Stat label="Labour Cost" value={<Money paise={finance.labourCostPaise} />} />
+          <Stat label="Est. Net Profit" value={<Money paise={finance.netProfitPaise} />} />
+        </div>
+
+        <form action={recordExpenseAction} className="mt-4 grid gap-2 rounded-[10px] border border-line bg-surface-low/60 p-3 sm:grid-cols-5">
+          <select name="category" aria-label="Expense category" className={inputClass}>
+            <option value="RAW_MATERIAL">Raw Material</option>
+            <option value="LABOUR">Labour</option>
+            <option value="PACKAGING">Packaging</option>
+            <option value="TRANSPORT">Transport</option>
+            <option value="UTILITIES">Utilities</option>
+            <option value="OTHER">Other</option>
+          </select>
+          <input
+            name="description"
+            required
+            placeholder="Expense description (e.g. Cotton yarn 50kg)"
+            className={`${inputClass} sm:col-span-2`}
+          />
+          <input
+            name="amount"
+            type="number"
+            min="1"
+            step="0.01"
+            required
+            placeholder="Amount (₹)"
+            className={inputClass}
+          />
+          <button
+            type="submit"
+            className="min-h-[44px] rounded-[8px] border border-teal bg-teal px-3 text-sm font-bold text-white hover:bg-teal-dark"
+          >
+            + Record Expense
+          </button>
+        </form>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Monthly Financial Report (Last 6 Months)
+            </p>
+            <Table columns={["Month", "Orders", "Revenue", "Expenses", "Est. Profit"]}>
+              {finance.monthlySeries.map((pt) => (
+                <tr key={pt.monthKey} className="border-b border-line last:border-0">
+                  <td className="px-3 py-2 text-sm font-semibold text-ink">{pt.label}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{pt.orderCount}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.revenuePaise)}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.expensePaise)}</td>
+                  <td className="px-3 py-2 text-sm font-bold tabular-nums text-teal">
+                    {formatRupees(pt.profitPaise)}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          </div>
+
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Recent Recorded Expenses
+            </p>
+            {expenses.length === 0 ? (
+              <p className="text-sm text-muted">No expenses recorded yet.</p>
+            ) : (
+              <Table columns={["Date", "Category", "Description", "Amount"]}>
+                {expenses.map((exp) => (
+                  <tr key={exp.id} className="border-b border-line last:border-0">
+                    <td className="px-3 py-2 text-xs text-muted">{formatDateIN(exp.incurredAt)}</td>
+                    <td className="px-3 py-2 text-xs font-semibold text-ink">
+                      {exp.category.replace("_", " ")}
+                    </td>
+                    <td className="px-3 py-2 text-xs text-ink">{exp.description}</td>
+                    <td className="px-3 py-2 text-xs font-bold tabular-nums text-danger">
+                      {formatRupees(exp.amountPaise)}
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            )}
           </div>
         </div>
+      </Card>
+    </div>
+          {/* Financial Transparency: Income & Expenditure + Monthly P&L */}
+      <Card
+        title="Income, Expenditure &amp; Profit / Loss Report"
+        subtitle="Transparent breakdown of group sales, raw material costs, labour costs, expenses, and monthly P&amp;L"
+      >
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <Stat label="Total Sales" value={<Money paise={finance.totalSalesPaise} />} />
+          <Stat label="Received Payments" value={<Money paise={finance.receivedPaymentsPaise} />} />
+          <Stat label="Raw Material Cost" value={<Money paise={finance.rawMaterialCostPaise} />} />
+          <Stat label="Labour Cost" value={<Money paise={finance.labourCostPaise} />} />
+          <Stat label="Est. Net Profit" value={<Money paise={finance.netProfitPaise} />} />
+        </div>
+
+        <form action={recordExpenseAction} className="mt-4 grid gap-2 rounded-[10px] border border-line bg-surface-low/60 p-3 sm:grid-cols-5">
+          <select name="category" aria-label="Expense category" className={inputClass}>
+            <option value="RAW_MATERIAL">Raw Material</option>
+            <option value="LABOUR">Labour</option>
+            <option value="PACKAGING">Packaging</option>
+            <option value="TRANSPORT">Transport</option>
+            <option value="UTILITIES">Utilities</option>
+            <option value="OTHER">Other</option>
+          </select>
+          <input
+            name="description"
+            required
+            placeholder="Expense description (e.g. Cotton yarn 50kg)"
+            className={`${inputClass} sm:col-span-2`}
+          />
+          <input
+            name="amount"
+            type="number"
+            min="1"
+            step="0.01"
+            required
+            placeholder="Amount (₹)"
+            className={inputClass}
+          />
+          <button
+            type="submit"
+            className="min-h-[44px] rounded-[8px] border border-teal bg-teal px-3 text-sm font-bold text-white hover:bg-teal-dark"
+          >
+            + Record Expense
+          </button>
+        </form>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Monthly Financial Report (Last 6 Months)
+            </p>
+            <Table columns={["Month", "Orders", "Revenue", "Expenses", "Est. Profit"]}>
+              {finance.monthlySeries.map((pt) => (
+                <tr key={pt.monthKey} className="border-b border-line last:border-0">
+                  <td className="px-3 py-2 text-sm font-semibold text-ink">{pt.label}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{pt.orderCount}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.revenuePaise)}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.expensePaise)}</td>
+                  <td className="px-3 py-2 text-sm font-bold tabular-nums text-teal">
+                    {formatRupees(pt.profitPaise)}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          </div>
+
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Recent Recorded Expenses
+            </p>
+            {expenses.length === 0 ? (
+              <p className="text-sm text-muted">No expenses recorded yet.</p>
+            ) : (
+              <Table columns={["Date", "Category", "Description", "Amount"]}>
+                {expenses.map((exp) => (
+                  <tr key={exp.id} className="border-b border-line last:border-0">
+                    <td className="px-3 py-2 text-xs text-muted">{formatDateIN(exp.incurredAt)}</td>
+                    <td className="px-3 py-2 text-xs font-semibold text-ink">
+                      {exp.category.replace("_", " ")}
+                    </td>
+                    <td className="px-3 py-2 text-xs text-ink">{exp.description}</td>
+                    <td className="px-3 py-2 text-xs font-bold tabular-nums text-danger">
+                      {formatRupees(exp.amountPaise)}
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </div>
+        </div>
+      </Card>
+    </div>
 
         {deposits.length > 0 ? (
           <div className="mt-4">
@@ -485,7 +2473,97 @@ export default async function LeaderPayoutsPage({
                 </tr>
               ))}
             </Table>
+            {/* Financial Transparency: Income & Expenditure + Monthly P&L */}
+      <Card
+        title="Income, Expenditure &amp; Profit / Loss Report"
+        subtitle="Transparent breakdown of group sales, raw material costs, labour costs, expenses, and monthly P&amp;L"
+      >
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <Stat label="Total Sales" value={<Money paise={finance.totalSalesPaise} />} />
+          <Stat label="Received Payments" value={<Money paise={finance.receivedPaymentsPaise} />} />
+          <Stat label="Raw Material Cost" value={<Money paise={finance.rawMaterialCostPaise} />} />
+          <Stat label="Labour Cost" value={<Money paise={finance.labourCostPaise} />} />
+          <Stat label="Est. Net Profit" value={<Money paise={finance.netProfitPaise} />} />
+        </div>
+
+        <form action={recordExpenseAction} className="mt-4 grid gap-2 rounded-[10px] border border-line bg-surface-low/60 p-3 sm:grid-cols-5">
+          <select name="category" aria-label="Expense category" className={inputClass}>
+            <option value="RAW_MATERIAL">Raw Material</option>
+            <option value="LABOUR">Labour</option>
+            <option value="PACKAGING">Packaging</option>
+            <option value="TRANSPORT">Transport</option>
+            <option value="UTILITIES">Utilities</option>
+            <option value="OTHER">Other</option>
+          </select>
+          <input
+            name="description"
+            required
+            placeholder="Expense description (e.g. Cotton yarn 50kg)"
+            className={`${inputClass} sm:col-span-2`}
+          />
+          <input
+            name="amount"
+            type="number"
+            min="1"
+            step="0.01"
+            required
+            placeholder="Amount (₹)"
+            className={inputClass}
+          />
+          <button
+            type="submit"
+            className="min-h-[44px] rounded-[8px] border border-teal bg-teal px-3 text-sm font-bold text-white hover:bg-teal-dark"
+          >
+            + Record Expense
+          </button>
+        </form>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Monthly Financial Report (Last 6 Months)
+            </p>
+            <Table columns={["Month", "Orders", "Revenue", "Expenses", "Est. Profit"]}>
+              {finance.monthlySeries.map((pt) => (
+                <tr key={pt.monthKey} className="border-b border-line last:border-0">
+                  <td className="px-3 py-2 text-sm font-semibold text-ink">{pt.label}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{pt.orderCount}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.revenuePaise)}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.expensePaise)}</td>
+                  <td className="px-3 py-2 text-sm font-bold tabular-nums text-teal">
+                    {formatRupees(pt.profitPaise)}
+                  </td>
+                </tr>
+              ))}
+            </Table>
           </div>
+
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Recent Recorded Expenses
+            </p>
+            {expenses.length === 0 ? (
+              <p className="text-sm text-muted">No expenses recorded yet.</p>
+            ) : (
+              <Table columns={["Date", "Category", "Description", "Amount"]}>
+                {expenses.map((exp) => (
+                  <tr key={exp.id} className="border-b border-line last:border-0">
+                    <td className="px-3 py-2 text-xs text-muted">{formatDateIN(exp.incurredAt)}</td>
+                    <td className="px-3 py-2 text-xs font-semibold text-ink">
+                      {exp.category.replace("_", " ")}
+                    </td>
+                    <td className="px-3 py-2 text-xs text-ink">{exp.description}</td>
+                    <td className="px-3 py-2 text-xs font-bold tabular-nums text-danger">
+                      {formatRupees(exp.amountPaise)}
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </div>
+        </div>
+      </Card>
+    </div>
         ) : null}
       </Card>
 
@@ -560,7 +2638,97 @@ export default async function LeaderPayoutsPage({
                   <Badge tone={gate.blockers.length === 0 ? "success" : "warning"}>
                     {gate.blockers.length === 0 ? t(locale, "leader.payouts.run") : t(locale, "common.pending")}
                   </Badge>
-                </div>
+                  {/* Financial Transparency: Income & Expenditure + Monthly P&L */}
+      <Card
+        title="Income, Expenditure &amp; Profit / Loss Report"
+        subtitle="Transparent breakdown of group sales, raw material costs, labour costs, expenses, and monthly P&amp;L"
+      >
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <Stat label="Total Sales" value={<Money paise={finance.totalSalesPaise} />} />
+          <Stat label="Received Payments" value={<Money paise={finance.receivedPaymentsPaise} />} />
+          <Stat label="Raw Material Cost" value={<Money paise={finance.rawMaterialCostPaise} />} />
+          <Stat label="Labour Cost" value={<Money paise={finance.labourCostPaise} />} />
+          <Stat label="Est. Net Profit" value={<Money paise={finance.netProfitPaise} />} />
+        </div>
+
+        <form action={recordExpenseAction} className="mt-4 grid gap-2 rounded-[10px] border border-line bg-surface-low/60 p-3 sm:grid-cols-5">
+          <select name="category" aria-label="Expense category" className={inputClass}>
+            <option value="RAW_MATERIAL">Raw Material</option>
+            <option value="LABOUR">Labour</option>
+            <option value="PACKAGING">Packaging</option>
+            <option value="TRANSPORT">Transport</option>
+            <option value="UTILITIES">Utilities</option>
+            <option value="OTHER">Other</option>
+          </select>
+          <input
+            name="description"
+            required
+            placeholder="Expense description (e.g. Cotton yarn 50kg)"
+            className={`${inputClass} sm:col-span-2`}
+          />
+          <input
+            name="amount"
+            type="number"
+            min="1"
+            step="0.01"
+            required
+            placeholder="Amount (₹)"
+            className={inputClass}
+          />
+          <button
+            type="submit"
+            className="min-h-[44px] rounded-[8px] border border-teal bg-teal px-3 text-sm font-bold text-white hover:bg-teal-dark"
+          >
+            + Record Expense
+          </button>
+        </form>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Monthly Financial Report (Last 6 Months)
+            </p>
+            <Table columns={["Month", "Orders", "Revenue", "Expenses", "Est. Profit"]}>
+              {finance.monthlySeries.map((pt) => (
+                <tr key={pt.monthKey} className="border-b border-line last:border-0">
+                  <td className="px-3 py-2 text-sm font-semibold text-ink">{pt.label}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{pt.orderCount}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.revenuePaise)}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.expensePaise)}</td>
+                  <td className="px-3 py-2 text-sm font-bold tabular-nums text-teal">
+                    {formatRupees(pt.profitPaise)}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          </div>
+
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Recent Recorded Expenses
+            </p>
+            {expenses.length === 0 ? (
+              <p className="text-sm text-muted">No expenses recorded yet.</p>
+            ) : (
+              <Table columns={["Date", "Category", "Description", "Amount"]}>
+                {expenses.map((exp) => (
+                  <tr key={exp.id} className="border-b border-line last:border-0">
+                    <td className="px-3 py-2 text-xs text-muted">{formatDateIN(exp.incurredAt)}</td>
+                    <td className="px-3 py-2 text-xs font-semibold text-ink">
+                      {exp.category.replace("_", " ")}
+                    </td>
+                    <td className="px-3 py-2 text-xs text-ink">{exp.description}</td>
+                    <td className="px-3 py-2 text-xs font-bold tabular-nums text-danger">
+                      {formatRupees(exp.amountPaise)}
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </div>
+        </div>
+      </Card>
+    </div>
                 <ul className="mt-2 text-sm text-muted">
                   <li>
                     {gate.votePassed ? "✔" : "✕"} {t(locale, "leader.payouts.vote")}
@@ -588,7 +2756,97 @@ export default async function LeaderPayoutsPage({
                         </tr>
                       ))}
                     </Table>
-                  </div>
+                    {/* Financial Transparency: Income & Expenditure + Monthly P&L */}
+      <Card
+        title="Income, Expenditure &amp; Profit / Loss Report"
+        subtitle="Transparent breakdown of group sales, raw material costs, labour costs, expenses, and monthly P&amp;L"
+      >
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <Stat label="Total Sales" value={<Money paise={finance.totalSalesPaise} />} />
+          <Stat label="Received Payments" value={<Money paise={finance.receivedPaymentsPaise} />} />
+          <Stat label="Raw Material Cost" value={<Money paise={finance.rawMaterialCostPaise} />} />
+          <Stat label="Labour Cost" value={<Money paise={finance.labourCostPaise} />} />
+          <Stat label="Est. Net Profit" value={<Money paise={finance.netProfitPaise} />} />
+        </div>
+
+        <form action={recordExpenseAction} className="mt-4 grid gap-2 rounded-[10px] border border-line bg-surface-low/60 p-3 sm:grid-cols-5">
+          <select name="category" aria-label="Expense category" className={inputClass}>
+            <option value="RAW_MATERIAL">Raw Material</option>
+            <option value="LABOUR">Labour</option>
+            <option value="PACKAGING">Packaging</option>
+            <option value="TRANSPORT">Transport</option>
+            <option value="UTILITIES">Utilities</option>
+            <option value="OTHER">Other</option>
+          </select>
+          <input
+            name="description"
+            required
+            placeholder="Expense description (e.g. Cotton yarn 50kg)"
+            className={`${inputClass} sm:col-span-2`}
+          />
+          <input
+            name="amount"
+            type="number"
+            min="1"
+            step="0.01"
+            required
+            placeholder="Amount (₹)"
+            className={inputClass}
+          />
+          <button
+            type="submit"
+            className="min-h-[44px] rounded-[8px] border border-teal bg-teal px-3 text-sm font-bold text-white hover:bg-teal-dark"
+          >
+            + Record Expense
+          </button>
+        </form>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Monthly Financial Report (Last 6 Months)
+            </p>
+            <Table columns={["Month", "Orders", "Revenue", "Expenses", "Est. Profit"]}>
+              {finance.monthlySeries.map((pt) => (
+                <tr key={pt.monthKey} className="border-b border-line last:border-0">
+                  <td className="px-3 py-2 text-sm font-semibold text-ink">{pt.label}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{pt.orderCount}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.revenuePaise)}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.expensePaise)}</td>
+                  <td className="px-3 py-2 text-sm font-bold tabular-nums text-teal">
+                    {formatRupees(pt.profitPaise)}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          </div>
+
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Recent Recorded Expenses
+            </p>
+            {expenses.length === 0 ? (
+              <p className="text-sm text-muted">No expenses recorded yet.</p>
+            ) : (
+              <Table columns={["Date", "Category", "Description", "Amount"]}>
+                {expenses.map((exp) => (
+                  <tr key={exp.id} className="border-b border-line last:border-0">
+                    <td className="px-3 py-2 text-xs text-muted">{formatDateIN(exp.incurredAt)}</td>
+                    <td className="px-3 py-2 text-xs font-semibold text-ink">
+                      {exp.category.replace("_", " ")}
+                    </td>
+                    <td className="px-3 py-2 text-xs text-ink">{exp.description}</td>
+                    <td className="px-3 py-2 text-xs font-bold tabular-nums text-danger">
+                      {formatRupees(exp.amountPaise)}
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </div>
+        </div>
+      </Card>
+    </div>
                 ) : null}
 
                 <Link href={`/leader/orders/${order.id}`} className="mt-3 inline-block font-semibold text-teal underline">
@@ -597,8 +2855,188 @@ export default async function LeaderPayoutsPage({
               </Card>
             );
           })}
+          {/* Financial Transparency: Income & Expenditure + Monthly P&L */}
+      <Card
+        title="Income, Expenditure &amp; Profit / Loss Report"
+        subtitle="Transparent breakdown of group sales, raw material costs, labour costs, expenses, and monthly P&amp;L"
+      >
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <Stat label="Total Sales" value={<Money paise={finance.totalSalesPaise} />} />
+          <Stat label="Received Payments" value={<Money paise={finance.receivedPaymentsPaise} />} />
+          <Stat label="Raw Material Cost" value={<Money paise={finance.rawMaterialCostPaise} />} />
+          <Stat label="Labour Cost" value={<Money paise={finance.labourCostPaise} />} />
+          <Stat label="Est. Net Profit" value={<Money paise={finance.netProfitPaise} />} />
         </div>
+
+        <form action={recordExpenseAction} className="mt-4 grid gap-2 rounded-[10px] border border-line bg-surface-low/60 p-3 sm:grid-cols-5">
+          <select name="category" aria-label="Expense category" className={inputClass}>
+            <option value="RAW_MATERIAL">Raw Material</option>
+            <option value="LABOUR">Labour</option>
+            <option value="PACKAGING">Packaging</option>
+            <option value="TRANSPORT">Transport</option>
+            <option value="UTILITIES">Utilities</option>
+            <option value="OTHER">Other</option>
+          </select>
+          <input
+            name="description"
+            required
+            placeholder="Expense description (e.g. Cotton yarn 50kg)"
+            className={`${inputClass} sm:col-span-2`}
+          />
+          <input
+            name="amount"
+            type="number"
+            min="1"
+            step="0.01"
+            required
+            placeholder="Amount (₹)"
+            className={inputClass}
+          />
+          <button
+            type="submit"
+            className="min-h-[44px] rounded-[8px] border border-teal bg-teal px-3 text-sm font-bold text-white hover:bg-teal-dark"
+          >
+            + Record Expense
+          </button>
+        </form>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Monthly Financial Report (Last 6 Months)
+            </p>
+            <Table columns={["Month", "Orders", "Revenue", "Expenses", "Est. Profit"]}>
+              {finance.monthlySeries.map((pt) => (
+                <tr key={pt.monthKey} className="border-b border-line last:border-0">
+                  <td className="px-3 py-2 text-sm font-semibold text-ink">{pt.label}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{pt.orderCount}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.revenuePaise)}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.expensePaise)}</td>
+                  <td className="px-3 py-2 text-sm font-bold tabular-nums text-teal">
+                    {formatRupees(pt.profitPaise)}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          </div>
+
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Recent Recorded Expenses
+            </p>
+            {expenses.length === 0 ? (
+              <p className="text-sm text-muted">No expenses recorded yet.</p>
+            ) : (
+              <Table columns={["Date", "Category", "Description", "Amount"]}>
+                {expenses.map((exp) => (
+                  <tr key={exp.id} className="border-b border-line last:border-0">
+                    <td className="px-3 py-2 text-xs text-muted">{formatDateIN(exp.incurredAt)}</td>
+                    <td className="px-3 py-2 text-xs font-semibold text-ink">
+                      {exp.category.replace("_", " ")}
+                    </td>
+                    <td className="px-3 py-2 text-xs text-ink">{exp.description}</td>
+                    <td className="px-3 py-2 text-xs font-bold tabular-nums text-danger">
+                      {formatRupees(exp.amountPaise)}
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </div>
+        </div>
+      </Card>
+    </div>
       )}
+      {/* Financial Transparency: Income & Expenditure + Monthly P&L */}
+      <Card
+        title="Income, Expenditure &amp; Profit / Loss Report"
+        subtitle="Transparent breakdown of group sales, raw material costs, labour costs, expenses, and monthly P&amp;L"
+      >
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <Stat label="Total Sales" value={<Money paise={finance.totalSalesPaise} />} />
+          <Stat label="Received Payments" value={<Money paise={finance.receivedPaymentsPaise} />} />
+          <Stat label="Raw Material Cost" value={<Money paise={finance.rawMaterialCostPaise} />} />
+          <Stat label="Labour Cost" value={<Money paise={finance.labourCostPaise} />} />
+          <Stat label="Est. Net Profit" value={<Money paise={finance.netProfitPaise} />} />
+        </div>
+
+        <form action={recordExpenseAction} className="mt-4 grid gap-2 rounded-[10px] border border-line bg-surface-low/60 p-3 sm:grid-cols-5">
+          <select name="category" aria-label="Expense category" className={inputClass}>
+            <option value="RAW_MATERIAL">Raw Material</option>
+            <option value="LABOUR">Labour</option>
+            <option value="PACKAGING">Packaging</option>
+            <option value="TRANSPORT">Transport</option>
+            <option value="UTILITIES">Utilities</option>
+            <option value="OTHER">Other</option>
+          </select>
+          <input
+            name="description"
+            required
+            placeholder="Expense description (e.g. Cotton yarn 50kg)"
+            className={`${inputClass} sm:col-span-2`}
+          />
+          <input
+            name="amount"
+            type="number"
+            min="1"
+            step="0.01"
+            required
+            placeholder="Amount (₹)"
+            className={inputClass}
+          />
+          <button
+            type="submit"
+            className="min-h-[44px] rounded-[8px] border border-teal bg-teal px-3 text-sm font-bold text-white hover:bg-teal-dark"
+          >
+            + Record Expense
+          </button>
+        </form>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Monthly Financial Report (Last 6 Months)
+            </p>
+            <Table columns={["Month", "Orders", "Revenue", "Expenses", "Est. Profit"]}>
+              {finance.monthlySeries.map((pt) => (
+                <tr key={pt.monthKey} className="border-b border-line last:border-0">
+                  <td className="px-3 py-2 text-sm font-semibold text-ink">{pt.label}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{pt.orderCount}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.revenuePaise)}</td>
+                  <td className="px-3 py-2 text-sm tabular-nums">{formatRupees(pt.expensePaise)}</td>
+                  <td className="px-3 py-2 text-sm font-bold tabular-nums text-teal">
+                    {formatRupees(pt.profitPaise)}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          </div>
+
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">
+              Recent Recorded Expenses
+            </p>
+            {expenses.length === 0 ? (
+              <p className="text-sm text-muted">No expenses recorded yet.</p>
+            ) : (
+              <Table columns={["Date", "Category", "Description", "Amount"]}>
+                {expenses.map((exp) => (
+                  <tr key={exp.id} className="border-b border-line last:border-0">
+                    <td className="px-3 py-2 text-xs text-muted">{formatDateIN(exp.incurredAt)}</td>
+                    <td className="px-3 py-2 text-xs font-semibold text-ink">
+                      {exp.category.replace("_", " ")}
+                    </td>
+                    <td className="px-3 py-2 text-xs text-ink">{exp.description}</td>
+                    <td className="px-3 py-2 text-xs font-bold tabular-nums text-danger">
+                      {formatRupees(exp.amountPaise)}
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </div>
+        </div>
+      </Card>
     </div>
   );
 }

@@ -1,6 +1,8 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth";
 import { errorCode, flashUrl } from "@/lib/flash";
 import { db } from "@/lib/db";
@@ -133,6 +135,48 @@ export async function approveDeliveryAction(formData: FormData): Promise<void> {
     target = flashUrl(`/buyer/orders/${orderId}`, { ok: "deliveryApproved" });
   } catch (error) {
     target = flashUrl(`/buyer/orders/${orderId}`, { err: errorCode(error) });
+  }
+  redirect(target);
+}
+
+/** Buyer submits a bulk enquiry / quotation request from the SHG Marketplace. */
+export async function submitBulkEnquiryAction(formData: FormData): Promise<void> {
+  const user = await requireRole("BUYER");
+  let target: string;
+  try {
+    const shgId = String(formData.get("shgId") ?? "").trim();
+    const productId = String(formData.get("productId") ?? "").trim() || null;
+    const title = String(formData.get("title") ?? "").trim();
+    const quantity = Math.max(1, Math.round(Number(formData.get("quantity") ?? 1) || 1));
+    const targetPriceRaw = String(formData.get("targetPrice") ?? "").trim();
+    const targetPricePaise = targetPriceRaw ? rupeesToPaise(targetPriceRaw) : null;
+    const notes = String(formData.get("notes") ?? "").trim();
+
+    if (!shgId || !title) throw new Error("TITLE_REQUIRED");
+    const buyer = user.buyerId
+      ? await db.buyer.findUnique({ where: { id: user.buyerId } })
+      : null;
+
+    const enquiry = await db.bulkEnquiry.create({
+      data: {
+        shgId,
+        buyerId: buyer?.id ?? null,
+        productId,
+        buyerName: buyer?.org ?? user.displayName,
+        buyerContact: buyer?.contact ?? user.loginId,
+        title,
+        quantity,
+        targetPricePaise,
+        notes: notes || null,
+        status: "NEW",
+      },
+    });
+    await audit(user, "BULK_ENQUIRY_CREATED", "bulk_enquiry", enquiry.id, { shgId, quantity });
+    revalidatePath("/buyer/marketplace");
+    revalidatePath("/leader");
+    target = flashUrl("/buyer/marketplace", { ok: "saved" });
+  } catch (error) {
+    target = flashUrl("/buyer/marketplace", { err: errorCode(error) });
   }
   redirect(target);
 }
