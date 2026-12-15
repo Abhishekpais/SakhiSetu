@@ -15,12 +15,14 @@ export function SendIvrVoteCalls({
   orderId,
   orderCode,
   orderTitle,
+  estimatedMemberPayPaise = 0,
   locale,
   nonVoters,
 }: {
   orderId: string;
   orderCode: string;
   orderTitle: string;
+  estimatedMemberPayPaise?: number;
   locale: string;
   nonVoters: NonVoter[];
 }) {
@@ -94,7 +96,13 @@ export function SendIvrVoteCalls({
   }
 
   const ivrLocale = locale === "hi" || locale === "kn" ? locale : "en";
-  const promptText = `Order ${orderCode}: ${orderTitle}. Press 1 to vote YES. Press 2 to vote NO.`;
+  const shareRupees = Math.max(0, Math.round(estimatedMemberPayPaise / 100));
+  const promptText =
+    ivrLocale === "hi"
+      ? `ऑर्डर ${orderCode}: ${orderTitle}। यदि यह मंज़ूर होता है, तो आपको लगभग ${shareRupees} रुपये मिलेंगे। कृपया अपना विकल्प बोलें: हाँ या नहीं।`
+      : ivrLocale === "kn"
+        ? `ಆರ್ಡರ್ ${orderCode}: ${orderTitle}. ಇದನ್ನು ಒಪ್ಪಿದರೆ, ನಿಮಗೆ ಸುಮಾರು ${shareRupees} ರೂಪಾಯಿ ಸಿಗುತ್ತದೆ. ದಯವಿಟ್ಟು ನಿಮ್ಮ ಆಯ್ಕೆಯನ್ನು ಹೇಳಿ: ಹೌದು ಅಥವಾ ಇಲ್ಲ.`
+        : `Order ${orderCode}: ${orderTitle}. If approved, you will earn about ${shareRupees} rupees for your share. Please say your option: Yes or No.`;
   const selectedMembers = nonVoters.filter((m) => selectedIds.includes(m.id));
 
   function toggleMember(id: string) {

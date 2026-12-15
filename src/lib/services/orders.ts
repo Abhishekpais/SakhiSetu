@@ -1,6 +1,7 @@
 import { audit } from "../audit";
 import { db } from "../db";
 import { notifyLeaderSmsAndIvr } from "./leader-notify";
+import { sendMemberMessages } from "./messages";
 import { computePayableUnits } from "../handoff";
 import { assertPaise } from "../money";
 import { getPolicy } from "../policy";
@@ -33,6 +34,23 @@ export async function createOrder(buyerId: string, shgId: string, input: NewOrde
   assertPaise(input.labourPaise, "labour");
 
   const policy = await getPolicy();
+  const cleanTitle = input.title.trim();
+
+  // Prevent accidental double-click / duplicate order submission within 15 seconds
+  const recentDuplicate = await db.order.findFirst({
+    where: {
+      buyerId,
+      shgId,
+      title: cleanTitle,
+      units: input.units,
+      createdAt: { gte: new Date(Date.now() - 15_000) },
+    },
+    include: { quote: true },
+  });
+  if (recentDuplicate) {
+    return recentDuplicate;
+  }
+
   const quote = computeQuote({
     materialPaise: input.materialPaise,
     labourPaise: input.labourPaise,
@@ -211,7 +229,14 @@ export async function rateGroup(orderId: string, rating: number, actor: AuthUser
 }
 
 export async function openVote(orderId: string, actor: AuthUser) {
-  const order = await db.order.findUnique({ where: { id: orderId }, include: { shg: true, vote: true } });
+  const order = await db.order.findUnique({
+    where: { id: orderId },
+    include: {
+      shg: { include: { members: { where: { active: true }, select: { id: true, phone: true } } } },
+      vote: true,
+      quote: true,
+    },
+  });
   if (!order) throw new Error("NOT_FOUND");
   if (order.sampleStatus === "REJECTED") throw new Error("BLOCKED:sample was rejected");
   if (order.status !== "SAMPLE_APPROVED" && order.status !== "SAMPLE_PENDING" && order.status !== "DRAFT") {
@@ -232,6 +257,27 @@ export async function openVote(orderId: string, actor: AuthUser) {
   });
   await db.order.update({ where: { id: orderId }, data: { status: "VOTING" } });
   await audit(actor, "VOTE_OPENED", "order", orderId, { quorumPct: policy.quorumPct, closesAt });
+
+  // Notify active SHG members via SMS with their individual estimated earnings
+  const memberCount = Math.max(1, order.shg.activeMembers || order.shg.members.length);
+  const labourPaise = order.quote?.labourPaise ?? 0;
+  const perMemberPaise = Math.floor(labourPaise / memberCount);
+  const perMemberRupees = (perMemberPaise / 100).toFixed(0);
+  const memberIds = order.shg.members.filter((m) => Boolean(m.phone)).map((m) => m.id);
+  if (memberIds.length > 0) {
+    try {
+      await sendMemberMessages({
+        actor,
+        memberIds,
+        body:
+          `SakhiSetu Vote (${order.code}): ${order.title} (${order.units} ${order.unitLabel}). ` +
+          `Your estimated share: Rs.${perMemberRupees}. Please vote Yes or No.`,
+      });
+    } catch {
+      // Non-fatal if SMS gateway is unconfigured
+    }
+  }
+
   return { closesAt };
 }
 

@@ -271,6 +271,10 @@ export default async function LeaderOrderPage({
                     orderId={order.id}
                     orderCode={order.code}
                     orderTitle={order.title}
+                    estimatedMemberPayPaise={Math.floor(
+                      (order.quote?.labourPaise ?? 0) /
+                        Math.max(1, order.shg.activeMembers || order.shg.members.length),
+                    )}
                     locale={locale}
                     nonVoters={order.shg.members
                       .filter((m) => !order.vote!.ballots.some((b) => b.memberId === m.id))

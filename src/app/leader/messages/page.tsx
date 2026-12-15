@@ -28,6 +28,9 @@ export default async function LeaderMessagesPage({
         id: true,
         code: true,
         title: true,
+        units: true,
+        unitLabel: true,
+        quote: { select: { labourPaise: true } },
         vote: {
           select: {
             status: true,
@@ -40,7 +43,7 @@ export default async function LeaderMessagesPage({
     db.orderDecisionVote.findMany({
       where: { status: "OPEN", order: { shgId: user.shgId } },
       include: {
-        order: { select: { id: true, code: true, title: true } },
+        order: { select: { id: true, code: true, title: true, quote: { select: { labourPaise: true } } } },
         ballots: { select: { memberId: true } },
       },
       orderBy: { opensAt: "desc" },
@@ -72,6 +75,9 @@ export default async function LeaderMessagesPage({
             id: o.id,
             code: o.code,
             title: o.title,
+            estimatedMemberPayPaise: Math.floor(
+              (o.quote?.labourPaise ?? 0) / Math.max(1, members.length),
+            ),
             voteStatus: o.vote?.status ?? null,
             votedMemberIds: o.vote?.ballots.map((b) => b.memberId) ?? [],
           }))}
@@ -80,6 +86,9 @@ export default async function LeaderMessagesPage({
             orderId: dv.orderId,
             orderCode: dv.order.code,
             orderTitle: dv.order.title,
+            estimatedMemberPayPaise: Math.floor(
+              (dv.order.quote?.labourPaise ?? 0) / Math.max(1, members.length),
+            ),
             kind: dv.kind,
             question: dv.question,
             votedMemberIds: dv.ballots.map((b) => b.memberId),

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { SubmitButton } from "@/components/SubmitButton";
 import { StepBar, inputClass, Badge } from "@/components/ui";
 import { formatRupees, rupeesToPaise } from "@/lib/money";
 
@@ -345,9 +346,12 @@ export function OrderWizard({
             {labels.next}
           </button>
         ) : (
-          <button type="submit" className="min-h-[48px] rounded-card border-2 border-teal bg-teal px-5 font-bold text-white">
+          <SubmitButton
+            pendingText="Creating order..."
+            className="min-h-[48px] rounded-card border-2 border-teal bg-teal px-5 font-bold text-white"
+          >
             {labels.submit}
-          </button>
+          </SubmitButton>
         )}
       </div>
     </form>

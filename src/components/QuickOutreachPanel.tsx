@@ -17,6 +17,7 @@ type OrderOption = {
   id: string;
   code: string;
   title: string;
+  estimatedMemberPayPaise?: number;
   voteStatus?: string | null;
   votedMemberIds?: string[];
 };
@@ -75,6 +76,7 @@ type SampleVoteOption = {
   orderId: string;
   orderCode: string;
   orderTitle: string;
+  estimatedMemberPayPaise?: number;
   kind: string;
   question: string;
   votedMemberIds: string[];
@@ -123,7 +125,12 @@ export function QuickOutreachPanel({
     const voted = new Set(defaultOrder?.votedMemberIds ?? []);
     return members.filter((m) => m.phone && !voted.has(m.id)).map((m) => m.phone);
   });
-  const [ivrPrompt, setIvrPrompt] = useState("Please say your option: Yes or No.");
+  const [ivrPrompt, setIvrPrompt] = useState(() => {
+    const share = Math.max(0, Math.round((defaultOrder?.estimatedMemberPayPaise ?? 0) / 100));
+    return defaultOrder && share > 0
+      ? `Order ${defaultOrder.code}: ${defaultOrder.title}. You will earn about ${share} rupees for your share. Please say your option: Yes or No.`
+      : "Please say your option: Yes or No.";
+  });
   const [ivrPurpose, setIvrPurpose] = useState<"vote" | "sample_vote" | "units" | "sample_units">("vote");
   const [ivrUnitsInput, setIvrUnitsInput] = useState("5");
   const [ivrLocale, setIvrLocale] = useState<"en" | "hi" | "kn">("en");
@@ -546,14 +553,35 @@ export function QuickOutreachPanel({
 
           {(sampleVotes.length > 0 || sampleTasks.length > 0) ? (
             <div className="flex flex-wrap gap-2">
+              {orders.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const ord = selectedOrder ?? orders[0]!;
+                    const share = Math.max(0, Math.round((ord.estimatedMemberPayPaise ?? 0) / 100));
+                    const voted = new Set(ord.votedMemberIds ?? []);
+                    setSelectedPhones(members.filter((m) => m.phone && !voted.has(m.id)).map((m) => m.phone));
+                    setSmsMessage(
+                      `SakhiSetu Vote (${ord.code}): ${ord.title}. Your estimated share: Rs.${share}. Please vote Yes or No in SakhiSetu.`,
+                    );
+                    setSmsEditable(true);
+                  }}
+                  className="rounded-[8px] border border-teal bg-surface-low px-2.5 py-1 text-xs font-semibold text-teal hover:bg-teal hover:text-white"
+                >
+                  + Order Vote SMS
+                </button>
+              ) : null}
               {sampleVotes.length > 0 ? (
                 <button
                   type="button"
                   onClick={() => {
                     const sv = sampleVotes[0]!;
+                    const share = Math.max(0, Math.round((sv.estimatedMemberPayPaise ?? 0) / 100));
                     const voted = new Set(sv.votedMemberIds);
                     setSelectedPhones(members.filter((m) => m.phone && !voted.has(m.id)).map((m) => m.phone));
-                    setSmsMessage(`SakhiSetu Sample Vote (${sv.orderCode}): ${sv.question} Please vote Yes or No in SakhiSetu.`);
+                    setSmsMessage(
+                      `SakhiSetu Sample Vote (${sv.orderCode}): ${sv.question} Your estimated share: Rs.${share}. Please vote Yes or No.`,
+                    );
                     setSmsEditable(true);
                   }}
                   className="rounded-[8px] border border-teal bg-surface-low px-2.5 py-1 text-xs font-semibold text-teal hover:bg-teal hover:text-white"
@@ -912,6 +940,7 @@ export function QuickOutreachPanel({
                   );
                 } else if (next === "sample_vote") {
                   const sv = sampleVotes[0];
+                  const share = Math.max(0, Math.round((sv?.estimatedMemberPayPaise ?? 0) / 100));
                   if (sv) {
                     setIvrOrderId(sv.orderId);
                     const voted = new Set(sv.votedMemberIds);
@@ -921,13 +950,19 @@ export function QuickOutreachPanel({
                   }
                   setIvrPrompt(
                     sv
-                      ? `${sv.question} Please say your option: Yes or No.`
+                      ? `${sv.question} You will earn about ${share} rupees for your share. Please say your option: Yes or No.`
                       : "Please say your option for Sample Approval: Yes or No.",
                   );
                 } else if (next === "units") {
                   setIvrPrompt("Namaste from SakhiSetu. Please say the number of completed units.");
                 } else {
-                  setIvrPrompt("Please say your option: Yes or No.");
+                  const ord = selectedOrder ?? orders[0];
+                  const share = Math.max(0, Math.round((ord?.estimatedMemberPayPaise ?? 0) / 100));
+                  setIvrPrompt(
+                    ord && share > 0
+                      ? `Order ${ord.code}: ${ord.title}. You will earn about ${share} rupees for your share. Please say your option: Yes or No.`
+                      : "Please say your option: Yes or No.",
+                  );
                 }
               }}
               className={inputClass}
