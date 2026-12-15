@@ -3,6 +3,7 @@ import {
   assignSamplePrepAction,
   closeSampleVoteAction,
   confirmBulkOrderFromProposalAction,
+  createLeaderProposalAction,
   initiateShgDiscussionAction,
   openSampleVoteAction,
   submitSampleToBuyerAction,
@@ -30,12 +31,19 @@ export default async function LeaderSamplesPage({
   ]);
   if (!user.shgId) throw new Error("no SHG");
 
-  const [proposals, members] = await Promise.all([
+  const [proposals, members, orders] = await Promise.all([
     db.sampleProposal.findMany({
       where: { shgId: user.shgId },
       include: {
         buyer: { select: { org: true, contact: true } },
-        votes: { orderBy: { openedAt: "desc" } },
+        votes: {
+          include: {
+            ballots: {
+              include: { member: { select: { id: true, name: true, memberNo: true } } },
+            },
+          },
+          orderBy: { openedAt: "desc" },
+        },
         logs: { orderBy: { createdAt: "desc" }, take: 6 },
       },
       orderBy: { updatedAt: "desc" },
@@ -44,7 +52,13 @@ export default async function LeaderSamplesPage({
       where: { shgId: user.shgId, active: true },
       orderBy: { memberNo: "asc" },
     }),
+    db.order.findMany({
+      where: { shgId: user.shgId, status: { notIn: ["CLOSED", "VOTE_REJECTED"] } },
+      select: { id: true, code: true, title: true },
+      orderBy: { createdAt: "desc" },
+    }),
   ]);
+  const defaultDeadline = new Date(Date.now() + 2 * 86400_000).toISOString().slice(0, 10);
 
   return (
     <div className="space-y-5">
@@ -57,6 +71,67 @@ export default async function LeaderSamplesPage({
           Enforced sequence: SHG Vote → Sample Preparation → Buyer Review → Final SHG Approval → Bulk Production.
         </p>
       </div>
+
+      <Card
+        title="Create New Sample Voting Proposal"
+        subtitle={`Eligible SHG members (${members.length} active) will vote before sample preparation`}
+      >
+        <form action={createLeaderProposalAction} className="grid gap-2.5 sm:grid-cols-3">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-muted">Link to Order (Optional)</label>
+            <select name="orderId" className={inputClass}>
+              <option value="">Standalone / New Requirement</option>
+              {orders.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.code} — {o.title}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-muted">Product Title *</label>
+            <input name="title" required placeholder="e.g. Handcrafted Jute Tote" className={inputClass} />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-muted">Category</label>
+            <select name="category" className={inputClass}>
+              <option value="HANDICRAFTS">Handicrafts</option>
+              <option value="GARMENTS">Garments &amp; Handloom</option>
+              <option value="FOOD">Food &amp; Spices</option>
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-muted">Quantity *</label>
+            <input name="quantity" type="number" min="1" defaultValue="100" required className={inputClass} />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-muted">Unit Label</label>
+            <input name="unitLabel" defaultValue="pieces" className={inputClass} />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-muted">Voting Deadline *</label>
+            <input name="closesAt" type="date" defaultValue={defaultDeadline} required className={inputClass} />
+          </div>
+          <input name="proposedDesign" placeholder="Proposed design & specs" className={inputClass} />
+          <input name="materialDetails" placeholder="Material details (e.g. 300 GSM Jute)" className={inputClass} />
+          <input name="dimensions" placeholder="Dimensions (e.g. 38x32 cm)" className={inputClass} />
+          <input name="estimatedUnitCost" type="number" min="0" step="0.01" defaultValue="120" placeholder="Est. Unit Cost (₹)" className={inputClass} />
+          <input name="proposedPrice" type="number" min="1" step="0.01" defaultValue="180" placeholder="Proposed Selling Price (₹)" className={inputClass} />
+          <input name="sampleCost" type="number" min="0" step="0.01" defaultValue="350" placeholder="Sample Prep Cost (₹)" className={inputClass} />
+          <input
+            name="votingQuestion"
+            placeholder="Voting question (e.g. Approve making sample & selling at ₹180/pc?)"
+            className={`${inputClass} sm:col-span-2`}
+          />
+          <input type="hidden" name="openVoteNow" value="1" />
+          <button
+            type="submit"
+            className="min-h-[44px] rounded-[8px] border border-teal bg-teal px-4 text-xs font-bold text-white hover:bg-teal-dark"
+          >
+            + Create &amp; Open Member Vote
+          </button>
+        </form>
+      </Card>
 
       {proposals.length === 0 ? (
         <EmptyState
@@ -252,6 +327,13 @@ export default async function LeaderSamplesPage({
                         defaultValue={`Approve sample preparation for ${p.title} at ${formatRupees(p.proposedPricePaise || p.budgetPaise)}/${p.unitLabel}?`}
                         className={`${inputClass} flex-1`}
                       />
+                      <input
+                        name="closesAt"
+                        type="date"
+                        defaultValue={defaultDeadline}
+                        aria-label="Voting deadline"
+                        className={`${inputClass} max-w-[160px]`}
+                      />
                       <button
                         type="submit"
                         className="min-h-[44px] rounded-[8px] border border-teal bg-teal px-4 text-xs font-bold text-white"
@@ -262,31 +344,49 @@ export default async function LeaderSamplesPage({
                   ) : null}
 
                   {/* ACTIVE VOTE TALLY & CLOSE */}
-                  {openVote ? (
-                    <div className="rounded-[10px] border-2 border-gold bg-gold-soft/40 p-3.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                          <p className="font-display text-sm font-bold text-ink">
-                            Active Vote: {openVote.voteKind} (Round {openVote.roundNumber})
-                          </p>
-                          <p className="text-xs text-ink">{openVote.proposalSummary}</p>
-                          <p className="mt-1 text-xs font-semibold text-muted">
-                            YES: {openVote.yesCount} · NO: {openVote.noCount} · ABSTAIN:{" "}
-                            {openVote.abstainCount} · Quorum {openVote.quorumPct}%
-                          </p>
+                  {openVote ? (() => {
+                    const votedIds = new Set(openVote.ballots.map((b) => b.memberId));
+                    const notVoted = members.filter((m) => !votedIds.has(m.id));
+                    return (
+                      <div className="space-y-2 rounded-[10px] border-2 border-gold bg-gold-soft/40 p-3.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <p className="font-display text-sm font-bold text-ink">
+                              Active Vote: {openVote.voteKind} (Round {openVote.roundNumber})
+                            </p>
+                            <p className="text-xs text-ink">{openVote.proposalSummary}</p>
+                            <p className="mt-1 text-xs font-semibold text-muted">
+                              Eligible: {members.length} · Votes Received: {openVote.ballots.length}/{members.length} ·
+                              YES: {openVote.yesCount} · NO: {openVote.noCount} · ABSTAIN: {openVote.abstainCount} ·
+                              Quorum {openVote.quorumPct}%
+                              {openVote.closesAt ? ` · Deadline: ${formatDateIN(openVote.closesAt)}` : ""}
+                            </p>
+                          </div>
+                          <form action={closeSampleVoteAction}>
+                            <input type="hidden" name="voteId" value={openVote.id} />
+                            <button
+                              type="submit"
+                              className="min-h-[44px] rounded-[8px] border border-teal bg-teal px-4 text-xs font-bold text-white"
+                            >
+                              Close &amp; Tally Vote
+                            </button>
+                          </form>
                         </div>
-                        <form action={closeSampleVoteAction}>
-                          <input type="hidden" name="voteId" value={openVote.id} />
-                          <button
-                            type="submit"
-                            className="min-h-[44px] rounded-[8px] border border-teal bg-teal px-4 text-xs font-bold text-white"
-                          >
-                            Close &amp; Tally Vote
-                          </button>
-                        </form>
+                        <div className="grid gap-2 border-t border-line/60 pt-2 text-[11px] sm:grid-cols-2">
+                          <div>
+                            <span className="font-bold text-success">Voted ({openVote.ballots.length}): </span>
+                            {openVote.ballots.length === 0
+                              ? "None yet"
+                              : openVote.ballots.map((b) => `${b.member.name} (${b.choice})`).join(", ")}
+                          </div>
+                          <div>
+                            <span className="font-bold text-warning">Pending ({notVoted.length}): </span>
+                            {notVoted.length === 0 ? "All voted" : notVoted.map((m) => m.name).join(", ")}
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  ) : null}
+                    );
+                  })() : null}
 
                   {/* STEP 4: Assign Sample Preparation (Strictly gated on SHG Approval) */}
                   {canAssignPrep ? (

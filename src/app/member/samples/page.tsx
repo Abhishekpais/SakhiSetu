@@ -5,6 +5,7 @@ import { SamplePhotoUploader } from "@/components/SamplePhotoUploader";
 import { SampleWorkflowProgress } from "@/components/SampleWorkflowProgress";
 import { Badge, Card, EmptyState, inputClass } from "@/components/ui";
 import { requireRole } from "@/lib/auth";
+import { formatDateIN } from "@/lib/date";
 import { db } from "@/lib/db";
 import { getLocale, t } from "@/lib/i18n";
 import { formatRupees } from "@/lib/money";
@@ -90,6 +91,7 @@ export default async function MemberSamplesPage({
                         Qty: {proposal.quantity} {proposal.unitLabel} · Proposed Price:{" "}
                         {formatRupees(proposal.proposedPricePaise)}/{proposal.unitLabel} · Est. Cost:{" "}
                         {formatRupees(proposal.estimatedUnitCostPaise)}/{proposal.unitLabel}
+                        {vote.closesAt ? ` · Deadline: ${formatDateIN(vote.closesAt)}` : ""}
                       </p>
                     </div>
                     <AudioButton text={voiceText} locale={locale} label={t(locale, "common.speak")} />

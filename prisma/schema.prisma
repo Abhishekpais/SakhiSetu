@@ -788,6 +788,7 @@ model SampleVote {
   openedByUserId   String
   closedByUserId   String?
   openedAt         DateTime  @default(now())
+  closesAt         DateTime?
   closedAt         DateTime?
 
   proposal SampleProposal @relation(fields: [proposalId], references: [id])

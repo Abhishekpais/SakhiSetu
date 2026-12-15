@@ -3,6 +3,7 @@ import {
   assertCanConfirmBulkOrder,
   assertCanStartSamplePrep,
   assertCanSubmitSampleToBuyer,
+  assertSampleBallotAllowed,
   SAMPLE_STATUS_LABEL,
   SAMPLE_STATUS_STEP,
   SAMPLE_WORKFLOW_STATUSES,
@@ -95,6 +96,27 @@ describe("SHG Sample Approval & Voting Stage Gates", () => {
         hasBuyerApproval: true,
         hasPassedFinalVote: true,
       }),
+    ).not.toThrow();
+  });
+
+  it("enforces active member, open vote, and unexpired deadline on ballots", () => {
+    const future = new Date(Date.now() + 3600_000);
+    const past = new Date(Date.now() - 3600_000);
+
+    expect(() =>
+      assertSampleBallotAllowed({ voteStatus: "OPEN", closesAt: future, memberActive: false }),
+    ).toThrow("MEMBER_INACTIVE");
+
+    expect(() =>
+      assertSampleBallotAllowed({ voteStatus: "PASSED", closesAt: future, memberActive: true }),
+    ).toThrow("VOTE_CLOSED");
+
+    expect(() =>
+      assertSampleBallotAllowed({ voteStatus: "OPEN", closesAt: past, memberActive: true }),
+    ).toThrow("VOTE_EXPIRED");
+
+    expect(() =>
+      assertSampleBallotAllowed({ voteStatus: "OPEN", closesAt: future, memberActive: true }),
     ).not.toThrow();
   });
 

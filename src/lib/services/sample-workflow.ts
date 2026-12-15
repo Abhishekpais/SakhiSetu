@@ -239,12 +239,136 @@ export async function initiateShgDiscussion(
   return updated;
 }
 
+/** Stage-gate guard: Sample ballot requires OPEN vote, active member, and unexpired deadline. */
+export function assertSampleBallotAllowed(input: {
+  voteStatus: string;
+  closesAt: Date | null;
+  memberActive: boolean;
+  now?: Date;
+}) {
+  if (!input.memberActive) {
+    throw new Error("MEMBER_INACTIVE");
+  }
+  if (input.voteStatus !== "OPEN") {
+    throw new Error("VOTE_CLOSED");
+  }
+  const now = input.now ?? new Date();
+  if (input.closesAt && input.closesAt.getTime() < now.getTime()) {
+    throw new Error("VOTE_EXPIRED");
+  }
+}
+
+export async function createLeaderSampleProposal(
+  input: {
+    orderId?: string | null;
+    title: string;
+    category: Category;
+    description: string;
+    quantity: number;
+    unitLabel: string;
+    proposedDesign: string;
+    materialDetails: string;
+    dimensions: string;
+    estimatedUnitCostPaise: number;
+    proposedPricePaise: number;
+    sampleCostPaise: number;
+    productionTimeline: string;
+    votingQuestion: string;
+    closesAt?: Date | null;
+    openVoteNow?: boolean;
+  },
+  actor: AuthUser,
+) {
+  if (actor.role !== "LEADER" || !actor.shgId) throw new Error("FORBIDDEN");
+  if (!input.title.trim()) throw new Error("TITLE_REQUIRED");
+  if (input.quantity < 1) throw new Error("INVALID_UNITS");
+
+  let linkedOrder: { id: string; buyerId: string; code: string } | null = null;
+  if (input.orderId) {
+    linkedOrder = await db.order.findFirst({
+      where: { id: input.orderId, shgId: actor.shgId },
+      select: { id: true, buyerId: true, code: true },
+    });
+    if (!linkedOrder) throw new Error("NOT_FOUND");
+  }
+
+  const code = `SMP-${Math.floor(1000 + Math.random() * 9000)}`;
+  const openNow = input.openVoteNow !== false;
+  const closesAt = input.closesAt ?? new Date(Date.now() + 24 * 3600_000);
+  const initialStatus = openNow ? "VOTING_IN_PROGRESS" : "SHG_DISCUSSION_PENDING";
+
+  const proposal = await db.$transaction(async (tx) => {
+    const created = await tx.sampleProposal.create({
+      data: {
+        code,
+        shgId: actor.shgId!,
+        buyerId: linkedOrder?.buyerId ?? null,
+        orderId: linkedOrder?.id ?? null,
+        title: input.title.trim(),
+        category: input.category,
+        description: input.description.trim() || input.title.trim(),
+        quantity: input.quantity,
+        unitLabel: input.unitLabel.trim() || "pieces",
+        budgetPaise: Math.max(0, input.proposedPricePaise),
+        proposedDesign: input.proposedDesign.trim(),
+        materialDetails: input.materialDetails.trim(),
+        dimensions: input.dimensions.trim(),
+        estimatedUnitCostPaise: Math.max(0, input.estimatedUnitCostPaise),
+        proposedPricePaise: Math.max(0, input.proposedPricePaise),
+        sampleCostPaise: Math.max(0, input.sampleCostPaise),
+        productionTimeline: input.productionTimeline.trim() || "14 days",
+        workflowStatus: initialStatus,
+        createdByUserId: actor.id,
+      },
+    });
+
+    if (openNow) {
+      await tx.sampleVote.create({
+        data: {
+          proposalId: created.id,
+          roundNumber: 1,
+          voteKind: "PRE_SAMPLE",
+          proposalSummary:
+            input.votingQuestion.trim() ||
+            `Approve sample preparation for ${created.title} (${created.quantity} ${created.unitLabel})?`,
+          proposedPricePaise: created.proposedPricePaise,
+          quorumPct: 60,
+          status: "OPEN",
+          openedByUserId: actor.id,
+          closesAt,
+        },
+      });
+    }
+
+    await tx.sampleWorkflowLog.create({
+      data: {
+        proposalId: created.id,
+        actorUserId: actor.id,
+        actorRole: actor.role,
+        actorName: actor.displayName,
+        action: openNow ? "LEADER_CREATED_PROPOSAL_AND_OPENED_VOTE" : "LEADER_CREATED_PROPOSAL",
+        fromStatus: null,
+        toStatus: initialStatus,
+        note: linkedOrder ? `Linked to ${linkedOrder.code}` : created.title,
+      },
+    });
+    return created;
+  });
+
+  await audit(actor, "SAMPLE_PROPOSAL_CREATED", "sample_proposal", proposal.id, {
+    code: proposal.code,
+    openNow,
+  });
+  return proposal;
+}
+
 export async function openSampleVote(
   input: {
     proposalId: string;
     voteKind: "PRE_SAMPLE" | "REVISION" | "FINAL_BULK";
     proposalSummary: string;
     quorumPct?: number;
+    closesAt?: Date | null;
   },
   actor: AuthUser,
 ) {
@@ -276,6 +400,7 @@ export async function openSampleVote(
 
   const nextStatus =
     input.voteKind === "FINAL_BULK" ? "FINAL_SHG_APPROVAL_PENDING" : "VOTING_IN_PROGRESS";
+  const closesAt = input.closesAt ?? new Date(Date.now() + 24 * 3600_000);
 
   const vote = await db.$transaction(async (tx) => {
     const created = await tx.sampleVote.create({
@@ -288,6 +413,7 @@ export async function openSampleVote(
         quorumPct: input.quorumPct ?? 60,
         status: "OPEN",
         openedByUserId: actor.id,
+        closesAt,
       },
     });
     await tx.sampleProposal.update({
@@ -325,12 +451,24 @@ export async function castSampleBallot(
   actor: AuthUser,
 ) {
   if (actor.role !== "MEMBER" || !actor.memberId) throw new Error("FORBIDDEN");
-  const vote = await db.sampleVote.findUnique({
-    where: { id: input.voteId },
-    include: { proposal: true },
+  const [vote, member] = await Promise.all([
+    db.sampleVote.findUnique({
+      where: { id: input.voteId },
+      include: { proposal: true },
+    }),
+    db.member.findUnique({
+      where: { id: actor.memberId },
+      select: { id: true, active: true, shgId: true },
+    }),
+  ]);
+  if (!vote || !member || vote.proposal.shgId !== actor.shgId || member.shgId !== vote.proposal.shgId) {
+    throw new Error("NOT_FOUND");
+  }
+  assertSampleBallotAllowed({
+    voteStatus: vote.status,
+    closesAt: vote.closesAt,
+    memberActive: member.active,
   });
-  if (!vote || vote.proposal.shgId !== actor.shgId) throw new Error("NOT_FOUND");
-  if (vote.status !== "OPEN") throw new Error("VOTE_CLOSED");
 
   const existing = await db.sampleBallot.findUnique({
     where: { voteId_memberId: { voteId: vote.id, memberId: actor.memberId } },

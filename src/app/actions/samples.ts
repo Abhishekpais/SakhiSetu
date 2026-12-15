@@ -12,6 +12,7 @@ import {
   castSampleBallot,
   closeSampleVote,
   confirmBulkOrderFromProposal,
+  createLeaderSampleProposal,
   initiateShgDiscussion,
   openSampleVote,
   submitBuyerRequirement,
@@ -23,11 +24,53 @@ import type { BallotChoice, Category } from "@/lib/types";
 function revalidateAllSampleViews() {
   revalidatePath("/leader/samples");
   revalidatePath("/member/samples");
+  revalidatePath("/member/vote");
   revalidatePath("/buyer/samples");
   revalidatePath("/leader");
   revalidatePath("/member");
   revalidatePath("/buyer");
   revalidatePath("/ops");
+}
+
+export async function createLeaderProposalAction(formData: FormData): Promise<void> {
+  const user = await requireRole("LEADER");
+  let target: string;
+  try {
+    const categoryRaw = String(formData.get("category") ?? "GARMENTS").toUpperCase();
+    const category = (["GARMENTS", "FOOD", "HANDICRAFTS"].includes(categoryRaw)
+      ? categoryRaw
+      : "GARMENTS") as Category;
+    const closesAtRaw = String(formData.get("closesAt") ?? "").trim();
+    const closesAt = closesAtRaw ? new Date(closesAtRaw) : null;
+    const orderIdRaw = String(formData.get("orderId") ?? "").trim();
+
+    await createLeaderSampleProposal(
+      {
+        orderId: orderIdRaw || null,
+        title: String(formData.get("title") ?? ""),
+        category,
+        description: String(formData.get("description") ?? ""),
+        quantity: Math.max(1, Math.round(Number(formData.get("quantity") ?? 1) || 1)),
+        unitLabel: String(formData.get("unitLabel") ?? "pieces"),
+        proposedDesign: String(formData.get("proposedDesign") ?? ""),
+        materialDetails: String(formData.get("materialDetails") ?? ""),
+        dimensions: String(formData.get("dimensions") ?? ""),
+        estimatedUnitCostPaise: rupeesToPaise(String(formData.get("estimatedUnitCost") ?? "0")),
+        proposedPricePaise: rupeesToPaise(String(formData.get("proposedPrice") ?? "0")),
+        sampleCostPaise: rupeesToPaise(String(formData.get("sampleCost") ?? "0")),
+        productionTimeline: String(formData.get("productionTimeline") ?? ""),
+        votingQuestion: String(formData.get("votingQuestion") ?? ""),
+        closesAt: closesAt && !Number.isNaN(closesAt.getTime()) ? closesAt : null,
+        openVoteNow: String(formData.get("openVoteNow") ?? "1") === "1",
+      },
+      user,
+    );
+    revalidateAllSampleViews();
+    target = flashUrl("/leader/samples", { ok: "voteOpened" });
+  } catch (error) {
+    target = flashUrl("/leader/samples", { err: errorCode(error) });
+  }
+  redirect(target);
 }
 
 export async function submitBuyerRequirementAction(formData: FormData): Promise<void> {
@@ -104,12 +147,16 @@ export async function openSampleVoteAction(formData: FormData): Promise<void> {
       ? kindRaw
       : "PRE_SAMPLE") as "PRE_SAMPLE" | "REVISION" | "FINAL_BULK";
 
+    const closesAtRaw = String(formData.get("closesAt") ?? "").trim();
+    const closesAt = closesAtRaw ? new Date(closesAtRaw) : null;
+
     await openSampleVote(
       {
         proposalId: String(formData.get("proposalId") ?? ""),
         voteKind,
         proposalSummary: String(formData.get("proposalSummary") ?? ""),
         quorumPct: Number(formData.get("quorumPct") ?? 60) || 60,
+        closesAt: closesAt && !Number.isNaN(closesAt.getTime()) ? closesAt : null,
       },
       user,
     );
@@ -123,6 +170,8 @@ export async function openSampleVoteAction(formData: FormData): Promise<void> {
 
 export async function castSampleBallotAction(formData: FormData): Promise<void> {
   const user = await requireRole("MEMBER");
+  const returnToRaw = String(formData.get("returnTo") ?? "").trim();
+  const returnTo = returnToRaw === "/member/vote" ? "/member/vote" : "/member/samples";
   let target: string;
   try {
     const choiceRaw = String(formData.get("choice") ?? "ABSTAIN").toUpperCase();
@@ -136,9 +185,9 @@ export async function castSampleBallotAction(formData: FormData): Promise<void> 
       user,
     );
     revalidateAllSampleViews();
-    target = flashUrl("/member/samples", { ok: "recorded" });
+    target = flashUrl(returnTo, { ok: "recorded" });
   } catch (error) {
-    target = flashUrl("/member/samples", { err: errorCode(error) });
+    target = flashUrl(returnTo, { err: errorCode(error) });
   }
   redirect(target);
 }
