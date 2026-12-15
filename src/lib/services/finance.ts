@@ -54,7 +54,7 @@ function monthLabel(date: Date): string {
  * for an SHG directly from Orders, Payments, Quotes, Expenses, PaySlips, and TaskUpdates.
  */
 export async function getShgFinancialSummary(shgId: string): Promise<ShgFinancialSummary> {
-  const [orders, expenses, members, payments, paySlips] = await Promise.all([
+  const [orders, expenses, members] = await Promise.all([
     db.order.findMany({
       where: { shgId },
       include: { quote: true, invoice: true },
@@ -76,6 +76,8 @@ export async function getShgFinancialSummary(shgId: string): Promise<ShgFinancia
       },
       orderBy: { memberNo: "asc" },
     }),
+  ]);
+  const [payments, paySlips] = await Promise.all([
     db.payment.findMany({
       where: { order: { shgId }, status: { in: ["PAID", "CAPTURED"] } },
       select: { amountPaise: true, createdAt: true },

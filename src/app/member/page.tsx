@@ -32,7 +32,7 @@ export default async function MemberTodayPage({
 
   if (!user.memberId || !user.shgId) notFound();
 
-  const [member, allocations, slips, latestGroupOrder, allVerifiedUpdates, savingsAgg, ballotsCount, trainings, groupMinutes, shgFinance] = await Promise.all([
+  const [member, allocations, slips, latestGroupOrder, allVerifiedUpdates, savingsAgg, ballotsCount, trainings, groupMinutes] = await Promise.all([
     db.member.findUnique({ where: { id: user.memberId }, include: { shg: true } }),
     db.allocation.findMany({
       where: {
@@ -63,9 +63,9 @@ export default async function MemberTodayPage({
       orderBy: { createdAt: "desc" },
       take: 3,
     }),
-    getShgFinancialSummary(user.shgId),
   ]);
   if (!member) notFound();
+  const shgFinance = await getShgFinancialSummary(user.shgId);
 
   const totalCompletedUnits = allVerifiedUpdates._sum.units ?? 0;
   const mySavingsPaise = savingsAgg._sum.amountPaise ?? 0;

@@ -22,7 +22,7 @@ export default async function LeaderDashboard({
   const sp = await searchParams;
   if (!user.shgId) throw new Error("no SHG");
 
-  const [orders, members, handoffs, payouts, finance, enquiries, opportunities] = await Promise.all([
+  const [orders, members, handoffs, payouts, enquiries, opportunities] = await Promise.all([
     db.order.findMany({
       where: { shgId: user.shgId },
       include: { vote: true, invoice: true, taskUpdates: { where: { status: "VERIFIED" }, select: { units: true } } },
@@ -32,7 +32,6 @@ export default async function LeaderDashboard({
     db.member.count({ where: { shgId: user.shgId, active: true } }),
     db.handoff.count({ where: { order: { shgId: user.shgId }, status: "ACCEPTED" } }),
     db.payout.count({ where: { order: { shgId: user.shgId }, status: { in: ["CREATED", "PROCESSING"] } } }),
-    getShgFinancialSummary(user.shgId),
     db.bulkEnquiry.findMany({
       where: { shgId: user.shgId, status: { in: ["NEW", "QUOTED"] } },
       orderBy: { createdAt: "desc" },
@@ -44,6 +43,7 @@ export default async function LeaderDashboard({
       take: 4,
     }),
   ]);
+  const finance = await getShgFinancialSummary(user.shgId);
 
   const maxChartPaise = Math.max(
     1,
