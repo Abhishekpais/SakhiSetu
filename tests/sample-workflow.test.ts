@@ -128,11 +128,11 @@ describe("SHG Sample Approval & Voting Stage Gates", () => {
     }
   });
 
-  it("wires sample workflow navigation in all 4 portals and i18n locales", () => {
+  it("removes duplicate sample workflow items from NAV while keeping i18n keys", () => {
     const keys = ["nav.member.samples", "nav.leader.samples", "nav.buyer.samples", "nav.ops.samples"];
     const navKeys = [...NAV.MEMBER, ...NAV.LEADER, ...NAV.BUYER, ...NAV.OPS].map((n) => n.labelKey);
     for (const k of keys) {
-      expect(navKeys).toContain(k);
+      expect(navKeys).not.toContain(k);
       expect(en[k as keyof typeof en]).toBeTruthy();
       expect(hi[k as keyof typeof hi]).toBeTruthy();
       expect(kn[k as keyof typeof kn]).toBeTruthy();

@@ -4,7 +4,9 @@ import { AudioButton } from "@/components/AudioButton";
 import { Bill } from "@/components/Bill";
 import { FlashNote } from "@/components/FlashNote";
 import { NextStepPanel } from "@/components/NextStepPanel";
+import { buyerReviewSampleVersionAction } from "@/app/actions/order-workflow";
 import { OrderMessagesCard } from "@/components/OrderMessagesCard";
+import { OrderNegotiationCard } from "@/components/OrderNegotiationCard";
 import { RazorpayPayButton } from "@/components/RazorpayPayButton";
 import { Badge, Card, Money, Stat, Why, inputClass } from "@/components/ui";
 import { db } from "@/lib/db";
@@ -45,6 +47,8 @@ export default async function BuyerOrderPage({
       messages: { orderBy: { createdAt: "asc" } },
       payouts: true,
       shg: true,
+      negotiations: { orderBy: { roundNo: "asc" } },
+      sampleVersions: { orderBy: { versionNo: "desc" } },
     },
   });
   if (!order || order.buyerId !== user.buyerId) notFound();
@@ -78,6 +82,64 @@ export default async function BuyerOrderPage({
         <Card title={t(locale, "bill.title")} subtitle={t(locale, "buyer.quote.plain")}>
           <Bill locale={locale} quote={order.quote} />
           <Why>{order.quote.formula}</Why>
+        </Card>
+      ) : null}
+
+      <OrderNegotiationCard
+        orderId={order.id}
+        orderStatus={order.status}
+        viewerRole="BUYER"
+        currentPricePaise={order.pricePaise}
+        defaultMaterialPaise={order.quote?.materialPaise ?? 0}
+        defaultLabourPaise={order.quote?.labourPaise ?? 0}
+        defaultTransportPaise={order.quote?.transportPaise ?? order.transportPaise}
+        offers={order.negotiations}
+      />
+
+      {order.sampleVersions.length > 0 ? (
+        <Card title="Sample Versions &amp; Buyer Review">
+          <div className="space-y-3">
+            <ul className="space-y-1.5 text-xs">
+              {order.sampleVersions.map((sv) => (
+                <li key={sv.id} className="rounded border border-line bg-white p-2">
+                  <span className="font-bold text-ink">Version {sv.versionNo}</span> ·{" "}
+                  <Badge tone={sv.status === "APPROVED" ? "success" : sv.status === "REJECTED" ? "danger" : "info"}>
+                    {sv.status}
+                  </Badge>
+                  {sv.specs ? ` · ${sv.specs}` : ""}
+                  {sv.buyerFeedback ? <p className="mt-1 text-teal">Feedback: {sv.buyerFeedback}</p> : null}
+                </li>
+              ))}
+            </ul>
+
+            {order.sampleStatus === "SENT" && order.status !== "SAMPLE_PENDING" ? (
+              <form action={buyerReviewSampleVersionAction} className="space-y-2.5 rounded-[10px] border-2 border-teal bg-[#eef5f3]/60 p-3">
+                <input type="hidden" name="orderId" value={order.id} />
+                <p className="text-xs font-bold text-teal">
+                  Sample submitted by SHG — Approve, Request Modifications, or Reject
+                </p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <select name="decision" className={inputClass}>
+                    <option value="APPROVE">✔ Approve Sample (Proceed to Final SHG Approval)</option>
+                    <option value="MODIFY">✎ Request Modifications</option>
+                    <option value="REJECT">✕ Reject Sample</option>
+                  </select>
+                  <input
+                    name="feedback"
+                    required
+                    placeholder="Feedback or modification notes..."
+                    className={inputClass}
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="min-h-[42px] rounded-[8px] border border-teal bg-teal px-4 text-xs font-bold text-white"
+                >
+                  Submit Sample Review
+                </button>
+              </form>
+            ) : null}
+          </div>
         </Card>
       ) : null}
 

@@ -8,6 +8,7 @@ import type { AuthUser } from "../session";
 import type { BallotChoice, Category } from "../types";
 import { computeQuote } from "../quote";
 import { tallyVote } from "../vote";
+import { enforceExpiredVotesForOrder } from "./order-workflow";
 
 export type NewOrderInput = {
   title: string;
@@ -212,7 +213,10 @@ export async function rateGroup(orderId: string, rating: number, actor: AuthUser
 export async function openVote(orderId: string, actor: AuthUser) {
   const order = await db.order.findUnique({ where: { id: orderId }, include: { shg: true, vote: true } });
   if (!order) throw new Error("NOT_FOUND");
-  if (order.status !== "SAMPLE_APPROVED") throw new Error("BLOCKED:order not ready for a vote");
+  if (order.sampleStatus === "REJECTED") throw new Error("BLOCKED:sample was rejected");
+  if (order.status !== "SAMPLE_APPROVED" && order.status !== "SAMPLE_PENDING" && order.status !== "DRAFT") {
+    throw new Error("BLOCKED:order not ready for a vote");
+  }
   if (order.vote) throw new Error("ALREADY");
 
   const policy = await getPolicy();
@@ -250,7 +254,10 @@ export async function castBallot(memberId: string, orderId: string, choice: Ball
   const vote = await db.vote.findUnique({ where: { orderId }, include: { order: true } });
   if (!vote || vote.status !== "OPEN") throw new Error("NOT_FOUND");
   if (vote.order.status !== "VOTING") throw new Error("NOT_FOUND");
-  if (vote.closesAt.getTime() < Date.now()) throw new Error("VOTE_EXPIRED");
+  if (vote.closesAt.getTime() < Date.now()) {
+    await enforceExpiredVotesForOrder(orderId);
+    throw new Error("VOTE_EXPIRED");
+  }
   const existing = await db.ballot.findUnique({ where: { voteId_memberId: { voteId: vote.id, memberId } } });
   if (existing) throw new Error("ALREADY");
   await db.ballot.create({ data: { voteId: vote.id, memberId, choice } });
@@ -306,9 +313,23 @@ export async function allocateWork(
   rows: { memberId: string; units: number; why: string }[],
   actor: AuthUser,
 ) {
-  const order = await db.order.findUnique({ where: { id: orderId } });
+  const order = await db.order.findUnique({
+    where: { id: orderId },
+    include: {
+      decisionVotes: true,
+      sampleTasks: { select: { id: true } },
+      sampleVersions: { select: { id: true } },
+    },
+  });
   if (!order) throw new Error("NOT_FOUND");
   if (order.status !== "VOTE_PASSED" && order.status !== "IN_PRODUCTION") throw new Error("BLOCKED:vote not passed");
+  const finalVote = order.decisionVotes.find((v) => v.kind === "FINAL_APPROVAL");
+  if (finalVote && finalVote.status !== "PASSED") {
+    throw new Error("BLOCKED:final SHG approval required");
+  }
+  if ((order.sampleTasks.length > 0 || order.sampleVersions.length > 0) && !finalVote) {
+    throw new Error("BLOCKED:final SHG approval required before bulk production");
+  }
 
   for (const row of rows) {
     if (!Number.isInteger(row.units) || row.units < 0) throw new Error("UNITS_INVALID");

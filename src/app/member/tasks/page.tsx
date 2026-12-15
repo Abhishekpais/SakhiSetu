@@ -1,7 +1,9 @@
 import { notFound } from "next/navigation";
 import { flagTaskDisputeAction } from "@/app/actions/member";
+import { updateSampleTaskAction } from "@/app/actions/order-workflow";
 import { AudioButton } from "@/components/AudioButton";
 import { FlashNote } from "@/components/FlashNote";
+import { SamplePhotoUploader } from "@/components/SamplePhotoUploader";
 import { Badge, Card, EmptyState, Money, inputClass } from "@/components/ui";
 import { formatDateIN } from "@/lib/date";
 import { db } from "@/lib/db";
@@ -20,7 +22,7 @@ export default async function MemberTasksPage({
   const member = await db.member.findUnique({ where: { userId: user.id } });
   if (!member) notFound();
 
-  const [allocations, updates] = await Promise.all([
+  const [allocations, updates, sampleTasks] = await Promise.all([
     db.allocation.findMany({
       where: { memberId: member.id, units: { gt: 0 } },
       include: { order: { include: { quote: true } } },
@@ -31,12 +33,69 @@ export default async function MemberTasksPage({
       include: { order: { include: { quote: true } } },
       orderBy: { createdAt: "desc" },
     }),
+    db.sampleTask.findMany({
+      where: { memberId: member.id },
+      include: { order: { select: { id: true, code: true, title: true, unitLabel: true } } },
+      orderBy: { createdAt: "desc" },
+    }),
   ]);
 
   return (
     <div className="space-y-4">
       <FlashNote locale={locale} searchParams={sp} />
       <h1 className="font-display text-2xl font-bold text-ink">{t(locale, "member.tasks.title")}</h1>
+
+      {sampleTasks.length > 0 ? (
+        <Card
+          tone="today"
+          title="Sample Production Tasks (Separate from Bulk Units)"
+          subtitle="Update your completed sample units, specifications, and photos"
+        >
+          <div className="space-y-3">
+            {sampleTasks.map((st) => (
+              <div key={st.id} className="rounded-[10px] border border-line bg-white p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-display font-bold text-ink">
+                    {st.order.title} ({st.order.code}) — {st.completedUnits}/{st.assignedUnits} sample{" "}
+                    {st.order.unitLabel}
+                  </p>
+                  <Badge tone={st.status === "READY" ? "success" : "gold"}>{st.status}</Badge>
+                </div>
+                <form action={updateSampleTaskAction} className="mt-2 space-y-2">
+                  <input type="hidden" name="orderId" value={st.orderId} />
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    <input
+                      name="completedUnits"
+                      type="number"
+                      min="0"
+                      max={st.assignedUnits}
+                      defaultValue={st.completedUnits}
+                      className={inputClass}
+                    />
+                    <input name="specs" defaultValue={st.specs} placeholder="Sample specs" className={inputClass} />
+                    <input
+                      name="materialCost"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      defaultValue={(st.materialCostPaise / 100).toFixed(2)}
+                      placeholder="Sample cost (₹)"
+                      className={inputClass}
+                    />
+                  </div>
+                  <SamplePhotoUploader label="Upload Sample Photo" />
+                  <button
+                    type="submit"
+                    className="min-h-[40px] rounded-[8px] border border-teal bg-teal px-4 text-xs font-bold text-white"
+                  >
+                    Save Sample Progress
+                  </button>
+                </form>
+              </div>
+            ))}
+          </div>
+        </Card>
+      ) : null}
 
       {allocations.length === 0 ? (
         <EmptyState title={t(locale, "member.tasks.none")} hint={t(locale, "member.today.noTask")} />

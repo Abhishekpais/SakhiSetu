@@ -91,8 +91,10 @@ model Member {
   deposits          ShgDeposit[]
   payoutBatchItems  PayoutBatchItem[]
   payoutAdjustments PayoutAdjustment[]
-  trainings         MemberTraining[]
-  sampleBallots     SampleBallot[]
+  trainings           MemberTraining[]
+  sampleBallots       SampleBallot[]
+  orderDecisionBallots OrderDecisionBallot[]
+  sampleTasks         SampleTask[]
 
   @@unique([shgId, memberNo])
 }
@@ -182,7 +184,11 @@ model Order {
   ledgerEvents LedgerEvent[]
   minutes    Minute[]
   paySlips   PaySlip[]
-  ivrVotes   IvrVote[]
+  ivrVotes       IvrVote[]
+  decisionVotes  OrderDecisionVote[]
+  sampleTasks    SampleTask[]
+  sampleVersions SampleVersion[]
+  negotiations   NegotiationOffer[]
   messages   OrderMessage[]
   expenses   ShgExpense[]
   procurements RawMaterialRequest[]
@@ -826,4 +832,101 @@ model SampleWorkflowLog {
   proposal SampleProposal @relation(fields: [proposalId], references: [id])
 
   @@index([proposalId, createdAt])
+}
+
+model OrderDecisionVote {
+  id                String    @id @default(cuid())
+  orderId           String
+  kind              String    // SAMPLE_PREP | FINAL_APPROVAL
+  question          String
+  quorumPct         Int       @default(60)
+  requiresTwoThirds Boolean   @default(false)
+  opensAt           DateTime  @default(now())
+  closesAt          DateTime
+  status            String    @default("OPEN") // OPEN | PASSED | REJECTED
+  closedAt          DateTime?
+  reason            String?
+
+  order   Order                 @relation(fields: [orderId], references: [id])
+  ballots OrderDecisionBallot[]
+
+  @@unique([orderId, kind])
+}
+
+model OrderDecisionBallot {
+  id        String   @id @default(cuid())
+  voteId    String
+  memberId  String
+  choice    String   // YES | NO | ABSTAIN
+  createdAt DateTime @default(now())
+
+  vote   OrderDecisionVote @relation(fields: [voteId], references: [id])
+  member Member            @relation(fields: [memberId], references: [id])
+
+  @@unique([voteId, memberId])
+}
+
+model SampleTask {
+  id              String    @id @default(cuid())
+  orderId         String
+  memberId        String
+  assignedUnits   Int
+  completedUnits  Int       @default(0)
+  specs           String    @default("")
+  materialCostPaise Int     @default(0)
+  deadlineAt      DateTime?
+  status          String    @default("ASSIGNED") // ASSIGNED | IN_PROGRESS | READY | APPROVED
+  ivrCallStatus   String    @default("NOT_CALLED") // NOT_CALLED | CALLED | CONFIRMED | FAILED | NO_ANSWER
+  ivrCallRef      String?
+  smsFallbackSent Boolean   @default(false)
+  lastUpdatedAt   DateTime  @updatedAt
+  createdAt       DateTime  @default(now())
+
+  order  Order  @relation(fields: [orderId], references: [id])
+  member Member @relation(fields: [memberId], references: [id])
+
+  @@unique([orderId, memberId])
+}
+
+model SampleVersion {
+  id                String   @id @default(cuid())
+  orderId           String
+  versionNo         Int
+  photos            String   @default("[]")
+  specs             String   @default("")
+  materialCostPaise Int      @default(0)
+  notes             String   @default("")
+  status            String   @default("DRAFT") // DRAFT | READY | SUBMITTED | APPROVED | MODIFICATION_REQUESTED | REJECTED
+  buyerFeedback     String?
+  createdAt         DateTime @default(now())
+
+  order Order @relation(fields: [orderId], references: [id])
+
+  @@unique([orderId, versionNo])
+}
+
+model NegotiationOffer {
+  id                  String   @id @default(cuid())
+  orderId             String
+  roundNo             Int
+  offeredByRole       String   // BUYER | LEADER
+  offeredByName       String
+  amountPaise         Int
+  materialPaise       Int      @default(0)
+  labourPaise         Int      @default(0)
+  packagingPaise      Int      @default(0)
+  transportPaise      Int      @default(0)
+  otherPaise          Int      @default(0)
+  wastagePct          Int      @default(0)
+  marginPct           Int      @default(20)
+  aiSuggestedMinPaise Int      @default(0)
+  aiSuggestedMaxPaise Int      @default(0)
+  aiRecommendation    String   @default("")
+  aiProvider          String   @default("RULE_BASED") // GEMINI | SARVAM | RULE_BASED
+  status              String   @default("PENDING") // PENDING | ACCEPTED | REJECTED | COUNTERED
+  createdAt           DateTime @default(now())
+
+  order Order @relation(fields: [orderId], references: [id])
+
+  @@index([orderId, roundNo])
 }

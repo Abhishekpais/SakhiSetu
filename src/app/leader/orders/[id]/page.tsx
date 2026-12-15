@@ -1,8 +1,18 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
+import {
+  assignSampleTasksAction,
+  closeDecisionVoteAction,
+  openDecisionVoteAction,
+  submitOrderSampleAction,
+  updateSampleTaskAction,
+} from "@/app/actions/order-workflow";
 import { AudioButton } from "@/components/AudioButton";
 import { Bill } from "@/components/Bill";
 import { FlashNote } from "@/components/FlashNote";
 import { MinutesVoiceForm } from "@/components/MinutesVoiceForm";
+import { OrderNegotiationCard } from "@/components/OrderNegotiationCard";
+import { SamplePhotoUploader } from "@/components/SamplePhotoUploader";
 import { SendIvrVoteCalls } from "@/components/SendIvrVoteCalls";
 import { NextStepPanel } from "@/components/NextStepPanel";
 import { OrderMessagesCard } from "@/components/OrderMessagesCard";
@@ -14,6 +24,7 @@ import { getLocale, t } from "@/lib/i18n";
 import { formatRupees, formatRupeesShort } from "@/lib/money";
 import { requireRole } from "@/lib/auth";
 import { evaluatePayoutGate } from "@/lib/services/money";
+import { enforceExpiredVotesForOrder } from "@/lib/services/order-workflow";
 import { tallyVote } from "@/lib/vote";
 import { NEXT_STEP, type BallotChoice } from "@/lib/types";
 import {
@@ -42,6 +53,8 @@ export default async function LeaderOrderPage({
     searchParams,
   ]);
 
+  await enforceExpiredVotesForOrder(id);
+
   const order = await db.order.findUnique({
     where: { id },
     include: {
@@ -49,6 +62,10 @@ export default async function LeaderOrderPage({
       shg: { include: { members: { where: { active: true }, orderBy: { memberNo: "asc" } } } },
       quote: true,
       vote: { include: { ballots: true } },
+      decisionVotes: { include: { ballots: { include: { member: { select: { id: true, name: true } } } } } },
+      sampleTasks: { include: { member: { select: { id: true, name: true, phoneMasked: true } } }, orderBy: { createdAt: "asc" } },
+      sampleVersions: { orderBy: { versionNo: "desc" } },
+      negotiations: { orderBy: { roundNo: "asc" } },
       allocations: { include: { member: true } },
       handoffs: { include: { fromMember: true, toMember: true } },
       invoice: true,
@@ -60,6 +77,17 @@ export default async function LeaderOrderPage({
     },
   });
   if (!order || order.shgId !== user.shgId) notFound();
+
+  const activityLogs = await db.auditLog.findMany({
+    where: { target: "order", targetId: order.id },
+    orderBy: { createdAt: "desc" },
+    take: 12,
+  });
+  const sampleVote = order.decisionVotes.find((v) => v.kind === "SAMPLE_PREP") ?? null;
+  const finalVote = order.decisionVotes.find((v) => v.kind === "FINAL_APPROVAL") ?? null;
+  const totalSampleAssigned = order.sampleTasks.reduce((s, row) => s + row.assignedUnits, 0);
+  const totalSampleCompleted = order.sampleTasks.reduce((s, row) => s + row.completedUnits, 0);
+  const defaultVoteDeadline = new Date(Date.now() + 86400_000).toISOString().slice(0, 10);
 
   const counts: Record<BallotChoice, number> = { YES: 0, NO: 0, ABSTAIN: 0 };
   for (const ballot of order.vote?.ballots ?? []) {
@@ -184,9 +212,25 @@ export default async function LeaderOrderPage({
         </Card>
       ) : null}
 
-      <Card title={t(locale, "leader.order.vote")}>
+      <OrderNegotiationCard
+        orderId={order.id}
+        orderStatus={order.status}
+        viewerRole="LEADER"
+        currentPricePaise={order.pricePaise}
+        defaultMaterialPaise={order.quote?.materialPaise ?? 0}
+        defaultLabourPaise={order.quote?.labourPaise ?? 0}
+        defaultTransportPaise={order.quote?.transportPaise ?? order.transportPaise}
+        offers={order.negotiations}
+      />
+
+      <Card title="Unified SHG Voting (Order Acceptance &amp; Sample Preparation)">
+        <div className="mb-4 border-b border-line pb-4">
+          <p className="mb-2 text-xs font-bold uppercase tracking-wide text-teal">
+            A. Order Acceptance Vote — Does the SHG agree to accept this buyer order?
+          </p>
         {!order.vote ? (
-          order.status === "SAMPLE_APPROVED" ? (
+          order.status === "SAMPLE_APPROVED" ||
+          (order.status === "SAMPLE_PENDING" && order.sampleStatus !== "REJECTED") ? (
             <form action={openVoteAction}>
               <input type="hidden" name="orderId" value={order.id} />
               <button type="submit" className="min-h-[48px] rounded-card border-2 border-teal bg-teal px-4 font-bold text-white">
@@ -243,6 +287,7 @@ export default async function LeaderOrderPage({
             ) : null}
           </div>
         )}
+        </div>
       </Card>
 
       <Card title={t(locale, "leader.order.allocation")} subtitle={t(locale, "leader.order.whyAllocation")}>
@@ -507,6 +552,215 @@ export default async function LeaderOrderPage({
         ) : null}
       </Card>
 
+      {/* B. Sample Preparation Vote + Sample Production (Separate Sample Units) */}
+      <Card
+        title="B. Sample Preparation Vote &amp; Sample Production"
+        subtitle="Sample units are tracked separately from bulk production units"
+      >
+        <div className="space-y-4">
+          {/* Sample Prep Vote */}
+          <div className="rounded-[10px] border border-line bg-surface-low/60 p-3.5">
+            <p className="text-xs font-bold uppercase tracking-wide text-teal">
+              Sample Preparation Vote — Does the SHG approve preparing a sample for this order?
+            </p>
+            {!sampleVote ? (
+              order.vote?.status === "PASSED" ? (
+                <form action={openDecisionVoteAction} className="mt-2 flex flex-wrap items-center gap-2">
+                  <input type="hidden" name="orderId" value={order.id} />
+                  <input type="hidden" name="kind" value="SAMPLE_PREP" />
+                  <input
+                    name="question"
+                    defaultValue={`Does the SHG approve preparing sample units for ${order.title}?`}
+                    className={`${inputClass} flex-1`}
+                  />
+                  <input name="closesAt" type="date" defaultValue={defaultVoteDeadline} className={`${inputClass} max-w-[160px]`} />
+                  <button type="submit" className="min-h-[42px] rounded-[8px] border border-teal bg-teal px-4 text-xs font-bold text-white">
+                    Open Sample Prep Vote
+                  </button>
+                </form>
+              ) : (
+                <p className="mt-1 text-xs text-muted">Order Acceptance Vote must pass before Sample Preparation Vote can open.</p>
+              )
+            ) : (
+              <div className="mt-2 space-y-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge tone={sampleVote.status === "PASSED" ? "success" : sampleVote.status === "REJECTED" ? "danger" : "gold"}>
+                      {sampleVote.status}
+                    </Badge>
+                    <span className="font-semibold text-ink">{sampleVote.question}</span>
+                    <span className="text-muted">Deadline: {formatDateIN(sampleVote.closesAt)}</span>
+                  </div>
+                  {sampleVote.status === "OPEN" ? (
+                    <form action={closeDecisionVoteAction}>
+                      <input type="hidden" name="orderId" value={order.id} />
+                      <input type="hidden" name="voteId" value={sampleVote.id} />
+                      <button type="submit" className="min-h-[36px] rounded-[8px] border border-teal bg-teal px-3 text-xs font-bold text-white">
+                        Close Sample Vote
+                      </button>
+                    </form>
+                  ) : null}
+                </div>
+                {sampleVote.reason ? <p className="text-muted">Result: {sampleVote.reason}</p> : null}
+                <p className="text-muted">
+                  Voted ({sampleVote.ballots.length}/{order.shg.members.length}):{" "}
+                  {sampleVote.ballots.length === 0
+                    ? "None yet"
+                    : sampleVote.ballots.map((b) => `${b.member.name} (${b.choice})`).join(", ")}
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Separate Sample Units Tracker */}
+          {sampleVote?.status === "PASSED" ? (
+            <div className="space-y-3 rounded-[10px] border border-teal/30 bg-white p-3.5">
+              <div className="grid grid-cols-3 gap-2 text-xs">
+                <Stat label="Sample Assigned" value={`${totalSampleAssigned} ${order.unitLabel}`} />
+                <Stat label="Sample Completed" value={`${totalSampleCompleted} ${order.unitLabel}`} />
+                <Stat label="Sample Remaining" value={`${Math.max(0, totalSampleAssigned - totalSampleCompleted)} ${order.unitLabel}`} />
+              </div>
+
+              <form action={assignSampleTasksAction} className="space-y-2 rounded-[8px] border border-line bg-surface-low/50 p-3">
+                <input type="hidden" name="orderId" value={order.id} />
+                <p className="text-xs font-bold text-ink">Assign Sample Units (Sends SMS &amp; IVR Call automatically)</p>
+                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                  {order.shg.members.map((m) => (
+                    <label key={m.id} className="flex items-center gap-1.5 rounded border border-line bg-white px-2 py-1 text-xs">
+                      <input type="checkbox" name="memberIds" value={m.id} />
+                      <span>{m.name}</span>
+                    </label>
+                  ))}
+                </div>
+                <div className="grid gap-2 sm:grid-cols-4">
+                  <input name="unitsPerMember" type="number" min="1" defaultValue="2" placeholder="Sample units/member" className={inputClass} />
+                  <input name="materialCost" type="number" min="0" step="0.01" defaultValue="350" placeholder="Sample cost (₹)" className={inputClass} />
+                  <input name="deadlineAt" type="date" defaultValue={defaultVoteDeadline} className={inputClass} />
+                  <input name="specs" placeholder="Sample specifications" className={inputClass} />
+                </div>
+                <button type="submit" className="min-h-[40px] rounded-[8px] border border-teal bg-teal px-4 text-xs font-bold text-white">
+                  Assign Sample Tasks &amp; Notify (SMS + IVR)
+                </button>
+              </form>
+
+              {order.sampleTasks.length > 0 ? (
+                <div className="space-y-2">
+                  {order.sampleTasks.map((st) => (
+                    <div key={st.id} className="rounded-[8px] border border-line bg-surface-low/40 p-2.5 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold text-ink">
+                          {st.member.name} ({st.member.phoneMasked}) — {st.completedUnits}/{st.assignedUnits} sample {order.unitLabel}
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          <Badge tone="info">IVR: {st.ivrCallStatus}</Badge>
+                          {st.smsFallbackSent ? <Badge tone="warning">SMS Fallback Sent</Badge> : null}
+                          <Badge tone={st.status === "READY" ? "success" : "gold"}>{st.status}</Badge>
+                        </div>
+                      </div>
+                      <form action={updateSampleTaskAction} className="mt-2 flex flex-wrap items-center gap-2">
+                        <input type="hidden" name="orderId" value={order.id} />
+                        <input type="hidden" name="memberId" value={st.memberId} />
+                        <input
+                          name="completedUnits"
+                          type="number"
+                          min="0"
+                          max={st.assignedUnits}
+                          defaultValue={st.completedUnits}
+                          className={`${inputClass} w-24 py-1 text-xs`}
+                        />
+                        <input name="specs" defaultValue={st.specs} placeholder="Specs" className={`${inputClass} flex-1 py-1 text-xs`} />
+                        <SamplePhotoUploader label="Photo" />
+                        <button type="submit" className="min-h-[36px] rounded-[8px] border border-teal bg-white px-3 text-xs font-bold text-teal">
+                          Update Sample
+                        </button>
+                      </form>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+
+              {order.sampleStatus !== "APPROVED" ? (
+                <form action={submitOrderSampleAction} className="flex justify-end">
+                  <input type="hidden" name="orderId" value={order.id} />
+                  <button type="submit" className="min-h-[42px] rounded-[8px] border border-teal bg-teal px-4 text-xs font-bold text-white">
+                    Submit Sample to Buyer →
+                  </button>
+                </form>
+              ) : null}
+            </div>
+          ) : null}
+
+          {order.sampleVersions.length > 0 ? (
+            <div className="space-y-1.5 text-xs">
+              <p className="font-bold uppercase tracking-wide text-muted">Sample Versions History</p>
+              {order.sampleVersions.map((sv) => (
+                <div key={sv.id} className="rounded border border-line bg-white p-2">
+                  <span className="font-bold text-ink">Version {sv.versionNo}</span> ·{" "}
+                  <Badge tone={sv.status === "APPROVED" ? "success" : sv.status === "REJECTED" ? "danger" : "info"}>
+                    {sv.status}
+                  </Badge>
+                  {sv.specs ? ` · ${sv.specs}` : ""}
+                  {sv.buyerFeedback ? <p className="mt-1 text-teal">Buyer Feedback: {sv.buyerFeedback}</p> : null}
+                </div>
+              ))}
+            </div>
+          ) : null}
+
+          {/* Final SHG Approval before Bulk Production */}
+          <div className="rounded-[10px] border border-success/40 bg-[#eef6f0]/60 p-3.5">
+            <p className="text-xs font-bold uppercase tracking-wide text-success">
+              Final SHG Approval (Required after Buyer Sample Approval before Bulk Production)
+            </p>
+            {!finalVote ? (
+              order.sampleStatus === "APPROVED" ? (
+                <form action={openDecisionVoteAction} className="mt-2 flex flex-wrap items-center gap-2">
+                  <input type="hidden" name="orderId" value={order.id} />
+                  <input type="hidden" name="kind" value="FINAL_APPROVAL" />
+                  <input
+                    name="question"
+                    defaultValue={`Final SHG Approval: Confirm ${order.units} ${order.unitLabel} at ${formatRupees(order.pricePaise)}?`}
+                    className={`${inputClass} flex-1`}
+                  />
+                  <input name="closesAt" type="date" defaultValue={defaultVoteDeadline} className={`${inputClass} max-w-[160px]`} />
+                  <button type="submit" className="min-h-[40px] rounded-[8px] border border-success bg-success px-4 text-xs font-bold text-white">
+                    Open Final SHG Approval Vote
+                  </button>
+                </form>
+              ) : (
+                <p className="mt-1 text-xs text-muted">Awaiting Buyer Sample Approval before Final SHG Approval.</p>
+              )
+            ) : (
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div>
+                  <Badge tone={finalVote.status === "PASSED" ? "success" : finalVote.status === "REJECTED" ? "danger" : "gold"}>
+                    {finalVote.status}
+                  </Badge>{" "}
+                  <span className="font-semibold text-ink">{finalVote.question}</span>
+                  <p className="mt-1 text-muted">
+                    Voted ({finalVote.ballots.length}/{order.shg.members.length}) · Deadline: {formatDateIN(finalVote.closesAt)}
+                  </p>
+                </div>
+                {finalVote.status === "OPEN" ? (
+                  <form action={closeDecisionVoteAction}>
+                    <input type="hidden" name="orderId" value={order.id} />
+                    <input type="hidden" name="voteId" value={finalVote.id} />
+                    <button type="submit" className="min-h-[36px] rounded-[8px] border border-success bg-success px-3 text-xs font-bold text-white">
+                      Close Final Vote
+                    </button>
+                  </form>
+                ) : null}
+              </div>
+            )}
+          </div>
+
+          <div className="text-xs">
+            <Link href="/leader/procurement" className="font-semibold text-teal underline">
+              Manage Raw Material Procurement for this Order →
+            </Link>
+          </div>
+        </div>
+      </Card>
+
       <OrderMessagesCard
         orderId={order.id}
         role="LEADER"
@@ -520,6 +774,19 @@ export default async function LeaderOrderPage({
           createdAt: m.createdAt.toISOString(),
         }))}
       />
+
+      {activityLogs.length > 0 ? (
+        <Card title="Order Activity History">
+          <ul className="space-y-1 text-xs text-muted">
+            {activityLogs.map((log) => (
+              <li key={log.id}>
+                <span className="font-semibold text-ink">{log.actorRole}</span> · {log.action} ·{" "}
+                {formatDateIN(log.createdAt)}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
     </div>
   );
 }
