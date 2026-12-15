@@ -61,8 +61,9 @@ model Shg {
   products      Product[]
   enquiries     BulkEnquiry[]
   expenses      ShgExpense[]
-  procurements  RawMaterialRequest[]
-  opportunities Opportunity[]
+  procurements    RawMaterialRequest[]
+  opportunities   Opportunity[]
+  sampleProposals SampleProposal[]
 }
 
 model Member {
@@ -91,6 +92,7 @@ model Member {
   payoutBatchItems  PayoutBatchItem[]
   payoutAdjustments PayoutAdjustment[]
   trainings         MemberTraining[]
+  sampleBallots     SampleBallot[]
 
   @@unique([shgId, memberNo])
 }
@@ -117,9 +119,10 @@ model Buyer {
   contact   String
   createdAt DateTime @default(now())
 
-  user      User          @relation(fields: [userId], references: [id])
-  orders    Order[]
-  enquiries BulkEnquiry[]
+  user            User             @relation(fields: [userId], references: [id])
+  orders          Order[]
+  enquiries       BulkEnquiry[]
+  sampleProposals SampleProposal[]
 }
 
 model OpsStaff {
@@ -720,4 +723,106 @@ model Opportunity {
   shg Shg? @relation(fields: [shgId], references: [id])
 
   @@index([active, createdAt])
+}
+
+model SampleProposal {
+  id                     String    @id @default(cuid())
+  code                   String    @unique
+  shgId                  String
+  buyerId                String?
+  orderId                String?
+  title                  String
+  category               String    @default("GARMENTS") // GARMENTS | FOOD | HANDICRAFTS
+  description            String
+  quantity               Int
+  unitLabel              String    @default("pieces")
+  qualityExpectation     String    @default("")
+  budgetPaise            Int       @default(0)
+  targetDeliveryAt       DateTime?
+  workflowStatus         String    @default("BUYER_REQUIREMENT_RECEIVED")
+  roundNumber            Int       @default(1)
+  // Leader proposal & costing
+  proposedDesign         String    @default("")
+  materialDetails        String    @default("")
+  dimensions             String    @default("")
+  estimatedUnitCostPaise Int       @default(0)
+  proposedPricePaise     Int       @default(0)
+  sampleCostPaise        Int       @default(0)
+  productionTimeline     String    @default("")
+  // Sample preparation & submission
+  assignedMemberIds      String    @default("") // comma-separated Member IDs
+  samplePhotos           String    @default("[]") // JSON array of image URLs / data URIs
+  sampleSpecs            String    @default("")
+  samplePrepNotes        String    @default("")
+  sampleSubmittedAt      DateTime?
+  // Buyer review
+  buyerFeedback          String    @default("")
+  buyerSuggestedPricePaise Int?
+  buyerReviewedAt        DateTime?
+  needsSecondVote        Boolean   @default(false)
+  createdByUserId        String
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  shg   Shg                @relation(fields: [shgId], references: [id])
+  buyer Buyer?             @relation(fields: [buyerId], references: [id])
+  votes SampleVote[]
+  logs  SampleWorkflowLog[]
+
+  @@index([shgId, workflowStatus])
+  @@index([buyerId, workflowStatus])
+}
+
+model SampleVote {
+  id               String    @id @default(cuid())
+  proposalId       String
+  roundNumber      Int       @default(1)
+  voteKind         String    // PRE_SAMPLE | REVISION | FINAL_BULK
+  proposalSummary  String
+  proposedPricePaise Int     @default(0)
+  quorumPct        Int       @default(60)
+  status           String    @default("OPEN") // OPEN | PASSED | REJECTED
+  yesCount         Int       @default(0)
+  noCount          Int       @default(0)
+  abstainCount     Int       @default(0)
+  openedByUserId   String
+  closedByUserId   String?
+  openedAt         DateTime  @default(now())
+  closedAt         DateTime?
+
+  proposal SampleProposal @relation(fields: [proposalId], references: [id])
+  ballots  SampleBallot[]
+
+  @@index([proposalId, status])
+}
+
+model SampleBallot {
+  id        String   @id @default(cuid())
+  voteId    String
+  memberId  String
+  choice    String   // YES | NO | ABSTAIN
+  comment   String?
+  createdAt DateTime @default(now())
+
+  vote   SampleVote @relation(fields: [voteId], references: [id])
+  member Member     @relation(fields: [memberId], references: [id])
+
+  @@unique([voteId, memberId])
+}
+
+model SampleWorkflowLog {
+  id          String   @id @default(cuid())
+  proposalId  String
+  actorUserId String
+  actorRole   String
+  actorName   String
+  action      String
+  fromStatus  String?
+  toStatus    String
+  note        String?
+  createdAt   DateTime @default(now())
+
+  proposal SampleProposal @relation(fields: [proposalId], references: [id])
+
+  @@index([proposalId, createdAt])
 }

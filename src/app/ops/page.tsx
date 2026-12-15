@@ -1,7 +1,8 @@
+import Link from "next/link";
 import { FlashNote } from "@/components/FlashNote";
 import { NextStepPanel } from "@/components/NextStepPanel";
 import { RecentOrderTracker } from "@/components/RecentOrderTracker";
-import { Card, Stat, Table } from "@/components/ui";
+import { Badge, Card, Stat, Table } from "@/components/ui";
 import { db } from "@/lib/db";
 import { getLocale, t } from "@/lib/i18n";
 import { requireRole } from "@/lib/auth";
@@ -28,6 +29,9 @@ export default async function OpsHealthPage({
       include: { shg: { select: { name: true } } },
     }),
   ]);
+  const sampleProposalsCount = await db.sampleProposal.count({
+    where: { workflowStatus: { not: "DELIVERED" } },
+  });
 
   return (
     <div className="space-y-4">
@@ -50,6 +54,21 @@ export default async function OpsHealthPage({
         href="/ops/payments"
         subtitleExtra={recentOrder?.shg.name}
       />
+
+      <Card
+        title="Sample Approval &amp; Democratic Voting Audit"
+        subtitle="Verify SHG voting gates, sample submissions, and final bulk approvals"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Badge tone="info">Active Sample Workflows: {sampleProposalsCount}</Badge>
+          <Link
+            href="/ops/samples"
+            className="inline-flex min-h-[40px] items-center rounded-[8px] border border-teal bg-teal px-4 text-xs font-bold text-white"
+          >
+            Open Sample Audit →
+          </Link>
+        </div>
+      </Card>
 
       <Card title={t(locale, "ops.audit.title")}>
         <Table columns={["#", t(locale, "common.member"), t(locale, "common.status")]}>

@@ -44,6 +44,11 @@ export default async function LeaderDashboard({
     }),
   ]);
   const finance = await getShgFinancialSummary(user.shgId);
+  const sampleProposals = await db.sampleProposal.findMany({
+    where: { shgId: user.shgId, workflowStatus: { not: "DELIVERED" } },
+    orderBy: { updatedAt: "desc" },
+    take: 5,
+  });
 
   const maxChartPaise = Math.max(
     1,
@@ -133,6 +138,36 @@ export default async function LeaderDashboard({
         <Stat label={t(locale, "leader.dashboard.paidOut")} value={<Money paise={paidOutPaise} />} />
         <Stat label={t(locale, "leader.dashboard.payoutDue")} value={<Money paise={payoutDuePaise} />} />
       </div>
+
+      {/* Sample Approval & Voting Workflow Summary */}
+      <Card
+        title="Sample Approval &amp; Democratic Voting"
+        subtitle="Pending SHG votes, sample preparation tasks, buyer feedback, and bulk approvals"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap gap-2 text-xs">
+            <Badge tone="gold">
+              Active Proposals: {sampleProposals.length}
+            </Badge>
+            <Badge tone="info">
+              Voting:{" "}
+              {sampleProposals.filter((p) =>
+                ["VOTING_IN_PROGRESS", "FINAL_SHG_APPROVAL_PENDING"].includes(p.workflowStatus),
+              ).length}
+            </Badge>
+            <Badge tone="warning">
+              Modifications Requested:{" "}
+              {sampleProposals.filter((p) => p.workflowStatus === "MODIFICATION_REQUESTED").length}
+            </Badge>
+          </div>
+          <Link
+            href="/leader/samples"
+            className="inline-flex min-h-[40px] items-center rounded-[8px] border border-teal bg-teal px-4 text-xs font-bold text-white"
+          >
+            Open Sample &amp; Voting Workflow →
+          </Link>
+        </div>
+      </Card>
 
       {/* SHG Performance Dashboard */}
       <Card

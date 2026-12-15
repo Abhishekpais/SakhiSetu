@@ -10,6 +10,7 @@ import { db } from "@/lib/db";
 import { getLocale, t } from "@/lib/i18n";
 import { formatRupees, speakAmount } from "@/lib/money";
 import { requireRole } from "@/lib/auth";
+import Link from "next/link";
 import { submitUnitsAction, updateTrainingProgressAction } from "@/app/actions/member";
 import { formatDateIN } from "@/lib/date";
 import { getShgFinancialSummary } from "@/lib/services/finance";
@@ -66,6 +67,9 @@ export default async function MemberTodayPage({
   ]);
   if (!member) notFound();
   const shgFinance = await getShgFinancialSummary(user.shgId);
+  const openSampleVotesCount = await db.sampleVote.count({
+    where: { status: "OPEN", proposal: { shgId: user.shgId } },
+  });
 
   const totalCompletedUnits = allVerifiedUpdates._sum.units ?? 0;
   const mySavingsPaise = savingsAgg._sum.amountPaise ?? 0;
@@ -203,6 +207,25 @@ export default async function MemberTodayPage({
         <Stat label={t(locale, "member.pay.estimated")} value={<Money paise={duePaise} />} note={speakAmount(duePaise, locale)} />
         <Stat label={t(locale, "member.today.paid")} value={<Money paise={paidPaise} />} />
       </div>
+
+      <Card
+        title="Product Sample Votes &amp; Tasks"
+        subtitle="Vote on new buyer requirements and track assigned sample preparation"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Badge tone={openSampleVotesCount > 0 ? "gold" : "neutral"}>
+            {openSampleVotesCount > 0
+              ? `${openSampleVotesCount} Open Sample Vote(s)`
+              : "No open sample votes"}
+          </Badge>
+          <Link
+            href="/member/samples"
+            className="inline-flex min-h-[40px] items-center rounded-[8px] border border-teal bg-teal px-4 text-xs font-bold text-white"
+          >
+            Open Sample Votes &amp; Tasks →
+          </Link>
+        </div>
+      </Card>
 
       {/* Member Empowerment Overview */}
       <Card

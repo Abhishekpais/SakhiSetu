@@ -23,6 +23,10 @@ export default async function BuyerDashboard({
     orderBy: { createdAt: "desc" },
     take: 10,
   });
+  const sampleProposals = await db.sampleProposal.findMany({
+    where: user.buyerId ? { buyerId: user.buyerId } : { createdByUserId: user.id },
+    select: { id: true, workflowStatus: true },
+  });
 
   const openOrders = orders.filter((order) => !["CLOSED", "VOTE_REJECTED"].includes(order.status));
   const recentOrder = openOrders[0] ?? orders[0] ?? null;
@@ -93,6 +97,33 @@ export default async function BuyerDashboard({
         <span aria-hidden="true">＋</span>
         {t(locale, "buyer.new.title")}
       </Link>
+
+      <Card
+        title="Sample Approvals &amp; Custom Requirements"
+        subtitle="Track SHG-voted samples awaiting your review or already approved"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap gap-2 text-xs">
+            <Badge tone="info">Total Requests: {sampleProposals.length}</Badge>
+            <Badge tone="gold">
+              Pending Your Review:{" "}
+              {sampleProposals.filter((p) =>
+                ["SAMPLE_SUBMITTED_TO_BUYER", "BUYER_REVIEW_PENDING"].includes(p.workflowStatus),
+              ).length}
+            </Badge>
+            <Badge tone="success">
+              Approved:{" "}
+              {sampleProposals.filter((p) => p.workflowStatus === "BUYER_APPROVED").length}
+            </Badge>
+          </div>
+          <Link
+            href="/buyer/samples"
+            className="inline-flex min-h-[40px] items-center rounded-[8px] border border-teal bg-white px-4 text-xs font-bold text-teal hover:bg-[#eef5f3]"
+          >
+            Manage Sample Approvals →
+          </Link>
+        </div>
+      </Card>
     </div>
   );
 }
