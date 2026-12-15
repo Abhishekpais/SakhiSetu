@@ -8,7 +8,7 @@ const nextConfig: NextConfig = {
   typescript: { ignoreBuildErrors: true },
   experimental: {
     cpus: 1,
-    webpackMemoryOptimizations: true,
+    webpackMemoryOptimizations: process.env.NODE_ENV === "production",
     serverActions: { bodySizeLimit: "4mb" },
     staleTimes: {
       dynamic: 15,
