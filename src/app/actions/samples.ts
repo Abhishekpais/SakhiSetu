@@ -63,7 +63,7 @@ export async function submitBuyerRequirementAction(formData: FormData): Promise<
       user,
     );
     revalidateAllSampleViews();
-    target = flashUrl("/buyer/samples", { ok: "saved" });
+    target = flashUrl("/buyer/samples", { ok: "recordSaved" });
   } catch (error) {
     target = flashUrl("/buyer/samples", { err: errorCode(error) });
   }
@@ -88,7 +88,7 @@ export async function initiateShgDiscussionAction(formData: FormData): Promise<v
       user,
     );
     revalidateAllSampleViews();
-    target = flashUrl("/leader/samples", { ok: "saved" });
+    target = flashUrl("/leader/samples", { ok: "recordSaved" });
   } catch (error) {
     target = flashUrl("/leader/samples", { err: errorCode(error) });
   }
@@ -173,7 +173,7 @@ export async function assignSamplePrepAction(formData: FormData): Promise<void> 
       user,
     );
     revalidateAllSampleViews();
-    target = flashUrl("/leader/samples", { ok: "saved" });
+    target = flashUrl("/leader/samples", { ok: "recordSaved" });
   } catch (error) {
     target = flashUrl("/leader/samples", { err: errorCode(error) });
   }
@@ -210,7 +210,7 @@ export async function updateSamplePrepAction(formData: FormData): Promise<void> 
       user,
     );
     revalidateAllSampleViews();
-    target = flashUrl(returnTo, { ok: "saved" });
+    target = flashUrl(returnTo, { ok: "recordSaved" });
   } catch (error) {
     target = flashUrl(returnTo, { err: errorCode(error) });
   }
@@ -252,7 +252,7 @@ export async function buyerReviewSampleAction(formData: FormData): Promise<void>
       user,
     );
     revalidateAllSampleViews();
-    target = flashUrl("/buyer/samples", { ok: "saved" });
+    target = flashUrl("/buyer/samples", { ok: "recordSaved" });
   } catch (error) {
     target = flashUrl("/buyer/samples", { err: errorCode(error) });
   }

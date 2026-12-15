@@ -406,6 +406,7 @@ export const en: Record<string, string> = {
   "member.update.increase": "One more unit",
 
   "flash.saved": "Saved. Your units are with your leader.",
+  "flash.recordSaved": "Saved successfully.",
   "flash.recorded": "Your vote is recorded. Thank you.",
   "flash.sent": "Request sent. Your helper must accept it.",
   "flash.accepted": "Accepted. The leader will verify the units.",

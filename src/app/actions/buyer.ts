@@ -174,7 +174,7 @@ export async function submitBulkEnquiryAction(formData: FormData): Promise<void>
     await audit(user, "BULK_ENQUIRY_CREATED", "bulk_enquiry", enquiry.id, { shgId, quantity });
     revalidatePath("/buyer/marketplace");
     revalidatePath("/leader");
-    target = flashUrl("/buyer/marketplace", { ok: "saved" });
+    target = flashUrl("/buyer/marketplace", { ok: "recordSaved" });
   } catch (error) {
     target = flashUrl("/buyer/marketplace", { err: errorCode(error) });
   }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Card, inputClass } from "@/components/ui";
 
 export function MemberInviteCard({
@@ -17,8 +17,10 @@ export function MemberInviteCard({
   });
 
   const invitePath = `/register?role=MEMBER&shg=${encodeURIComponent(shgCode)}`;
-  const fullUrl =
-    typeof window !== "undefined" ? `${window.location.origin}${invitePath}` : invitePath;
+  const [fullUrl, setFullUrl] = useState(invitePath);
+  useEffect(() => {
+    setFullUrl(`${window.location.origin}${invitePath}`);
+  }, [invitePath]);
 
   async function copy(what: "code" | "link", value: string) {
     try {

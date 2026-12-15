@@ -240,7 +240,7 @@ export async function saveShgBankAction(formData: FormData): Promise<void> {
     revalidatePath("/member/ledger");
     revalidatePath("/buyer/groups");
 
-    target = flashUrl("/leader/payouts", { ok: "saved" });
+    target = flashUrl("/leader/payouts", { ok: "recordSaved" });
   } catch (error) {
     target = flashUrl("/leader/payouts", { err: errorCode(error) });
   }
@@ -257,7 +257,7 @@ export async function reviewTaskUpdateAction(formData: FormData): Promise<void> 
       String(formData.get("decision") ?? "VERIFIED") === "REJECTED" ? "REJECTED" : "VERIFIED";
     const reason = String(formData.get("reason") ?? "");
     await reviewTaskUpdate({ taskUpdateId, decision, reason, actor: user });
-    target = flashUrl("/leader/payouts", { ok: "saved" });
+    target = flashUrl("/leader/payouts", { ok: "recordSaved" });
   } catch (error) {
     target = flashUrl("/leader/payouts", { err: errorCode(error) });
   }
@@ -287,7 +287,7 @@ export async function createPayoutBatchAction(formData: FormData): Promise<void>
       periodLabel: label,
       actor: user,
     });
-    target = flashUrl("/leader/payouts", { ok: "saved" });
+    target = flashUrl("/leader/payouts", { ok: "recordSaved" });
   } catch (error) {
     target = flashUrl("/leader/payouts", { err: errorCode(error) });
   }
@@ -306,7 +306,7 @@ export async function addBatchAdjustmentAction(formData: FormData): Promise<void
     const amountPaise = isNegative ? -absPaise : absPaise;
     const reason = String(formData.get("reason") ?? "");
     await addBatchAdjustment({ batchId, memberId, amountPaise, reason, actor: user });
-    target = flashUrl("/leader/payouts", { ok: "saved" });
+    target = flashUrl("/leader/payouts", { ok: "recordSaved" });
   } catch (error) {
     target = flashUrl("/leader/payouts", { err: errorCode(error) });
   }
@@ -319,7 +319,7 @@ export async function finalizePayoutBatchAction(formData: FormData): Promise<voi
   try {
     const batchId = String(formData.get("batchId") ?? "");
     await finalizePayoutBatch({ batchId, actor: user });
-    target = flashUrl("/leader/payouts", { ok: "saved" });
+    target = flashUrl("/leader/payouts", { ok: "recordSaved" });
   } catch (error) {
     target = flashUrl("/leader/payouts", { err: errorCode(error) });
   }
@@ -346,7 +346,7 @@ export async function recordBatchTransferAction(formData: FormData): Promise<voi
       failureReason,
       actor: user,
     });
-    target = flashUrl("/leader/payouts", { ok: "saved" });
+    target = flashUrl("/leader/payouts", { ok: "recordSaved" });
   } catch (error) {
     target = flashUrl("/leader/payouts", { err: errorCode(error) });
   }
@@ -466,7 +466,7 @@ export async function updateMemberPhoneTypeAction(formData: FormData): Promise<v
     await audit(user, "MEMBER_PHONE_TYPE", "member", member.id, { phoneType });
     revalidatePath("/leader/members");
     revalidatePath("/leader/messages");
-    target = flashUrl("/leader/members", { ok: "saved" });
+    target = flashUrl("/leader/members", { ok: "recordSaved" });
   } catch (error) {
     target = flashUrl("/leader/members", { err: errorCode(error) });
   }
@@ -562,7 +562,7 @@ export async function saveProductAction(formData: FormData): Promise<void> {
 
     revalidatePath("/leader/products");
     revalidatePath("/buyer/marketplace");
-    target = flashUrl("/leader/products", { ok: "saved" });
+    target = flashUrl("/leader/products", { ok: "recordSaved" });
   } catch (error) {
     target = flashUrl("/leader/products", { err: errorCode(error) });
   }
@@ -584,7 +584,7 @@ export async function toggleProductActiveAction(formData: FormData): Promise<voi
     await db.product.update({ where: { id: product.id }, data: { active: !product.active } });
     revalidatePath("/leader/products");
     revalidatePath("/buyer/marketplace");
-    target = flashUrl("/leader/products", { ok: "saved" });
+    target = flashUrl("/leader/products", { ok: "recordSaved" });
   } catch (error) {
     target = flashUrl("/leader/products", { err: errorCode(error) });
   }
@@ -623,7 +623,7 @@ export async function recordExpenseAction(formData: FormData): Promise<void> {
     await audit(user, "EXPENSE_RECORDED", "shg_expense", expense.id, { category, amountPaise });
     revalidatePath("/leader/payouts");
     revalidatePath("/leader");
-    target = flashUrl("/leader/payouts", { ok: "saved" });
+    target = flashUrl("/leader/payouts", { ok: "recordSaved" });
   } catch (error) {
     target = flashUrl("/leader/payouts", { err: errorCode(error) });
   }
@@ -663,7 +663,7 @@ export async function createProcurementAction(formData: FormData): Promise<void>
     });
     await audit(user, "PROCUREMENT_CREATED", "raw_material_request", item.id, { materialName, quantity });
     revalidatePath("/leader/procurement");
-    target = flashUrl("/leader/procurement", { ok: "saved" });
+    target = flashUrl("/leader/procurement", { ok: "recordSaved" });
   } catch (error) {
     target = flashUrl("/leader/procurement", { err: errorCode(error) });
   }
@@ -709,7 +709,7 @@ export async function updateProcurementStatusAction(formData: FormData): Promise
     await audit(user, "PROCUREMENT_STATUS", "raw_material_request", req.id, { status: statusRaw });
     revalidatePath("/leader/procurement");
     revalidatePath("/leader/payouts");
-    target = flashUrl("/leader/procurement", { ok: "saved" });
+    target = flashUrl("/leader/procurement", { ok: "recordSaved" });
   } catch (error) {
     target = flashUrl("/leader/procurement", { err: errorCode(error) });
   }
@@ -742,7 +742,7 @@ export async function saveGroupMinuteAction(formData: FormData): Promise<void> {
     await audit(user, "GROUP_MINUTE_SAVED", "minute", minute.id, { title });
     revalidatePath("/leader/members");
     revalidatePath("/member");
-    target = flashUrl("/leader/members", { ok: "saved" });
+    target = flashUrl("/leader/members", { ok: "recordSaved" });
   } catch (error) {
     target = flashUrl("/leader/members", { err: errorCode(error) });
   }
@@ -767,7 +767,7 @@ export async function updateEnquiryStatusAction(formData: FormData): Promise<voi
     await db.bulkEnquiry.update({ where: { id: existing.id }, data: { status } });
     await audit(user, "ENQUIRY_STATUS", "bulk_enquiry", existing.id, { status });
     revalidatePath("/leader");
-    target = flashUrl("/leader", { ok: "saved" });
+    target = flashUrl("/leader", { ok: "recordSaved" });
   } catch (error) {
     target = flashUrl("/leader", { err: errorCode(error) });
   }

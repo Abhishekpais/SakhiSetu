@@ -187,6 +187,7 @@ export const kn: Record<string, string> = {
   "leader.order.closeVote": "ಮತ ಈಗ ಮುಚ್ಚಿ",
   "leader.order.consent": "ಸಭೆಯ ಟಿಪ್ಪಣಿ ಓದಲು ಸಂಘ ಒಪ್ಪಿದೆ",
   "flash.saved": "ಉಳಿಸಲಾಗಿದೆ.",
+  "flash.recordSaved": "ಯಶಸ್ವಿಯಾಗಿ ಉಳಿಸಲಾಗಿದೆ.",
   "flash.recorded": "ನಿಮ್ಮ ಮತ ದಾಖಲಾಗಿದೆ.",
   "flash.payoutSent": "ಪಾವತಿ ಕಳುಹಿಸಲಾಗಿದೆ, ಸಂಭಾವನೆ ಚೀಟಿ ಸಿದ್ಧ.",
   "flash.voteOpen": "ಮತ ತೆರೆದಿದೆ. ಸದಸ್ಯರಿಗೆ ಒಂದು ದಿನ.",

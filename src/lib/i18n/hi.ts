@@ -187,6 +187,7 @@ export const hi: Record<string, string> = {
   "leader.order.closeVote": "वोट अब बंद करें",
   "leader.order.consent": "समूह ने कार्यवृत्त सुनाने की सहमति दी",
   "flash.saved": "सेव हो गया।",
+  "flash.recordSaved": "सफलतापूर्वक सेव हो गया।",
   "flash.recorded": "आपका वोट दर्ज हो गया।",
   "flash.payoutSent": "भुगतान भेजा गया और पे स्लिप बन गईं।",
   "flash.voteOpen": "वोट खुल गया। सदस्यों को एक दिन मिलेगा।",
