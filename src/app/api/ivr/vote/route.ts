@@ -11,6 +11,15 @@ type VoteInput = {
   digit: string;
 };
 
+function normalizeSpeechOrDigit(raw: string): string {
+  const s = raw.trim().toLowerCase();
+  if (!s) return "";
+  if (s === "1" || s === "2") return s;
+  if (/\b(yes|agree|confirm|haan|ha)\b|हाँ|ಹೌದು/.test(s)) return "1";
+  if (/\b(no|reject|decline|nahin|nahi)\b|नहीं|ಇಲ್ಲ/.test(s)) return "2";
+  return raw.trim();
+}
+
 async function parseVoteRequest(request: Request, url: URL): Promise<VoteInput> {
   const contentType = request.headers.get("content-type") ?? "";
   if (contentType.includes("application/json")) {
@@ -19,7 +28,7 @@ async function parseVoteRequest(request: Request, url: URL): Promise<VoteInput> 
       orderId: String(body.orderId ?? url.searchParams.get("orderId") ?? ""),
       callerPhone: String(body.callerPhone ?? body.From ?? body.phone ?? url.searchParams.get("callerPhone") ?? ""),
       callId: String(body.callId ?? body.CallSid ?? body.call_id ?? url.searchParams.get("callId") ?? "unknown"),
-      digit: String(body.Digits ?? body.digit ?? body.dtmf ?? ""),
+      digit: normalizeSpeechOrDigit(String(body.Digits ?? body.digit ?? body.dtmf ?? body.SpeechResult ?? body.speech ?? "")),
     };
   }
 
@@ -29,7 +38,9 @@ async function parseVoteRequest(request: Request, url: URL): Promise<VoteInput> 
     orderId: params.get("orderId") ?? url.searchParams.get("orderId") ?? "",
     callerPhone: params.get("callerPhone") ?? params.get("From") ?? params.get("phone") ?? url.searchParams.get("callerPhone") ?? "",
     callId: params.get("callId") ?? params.get("CallSid") ?? params.get("call_id") ?? url.searchParams.get("callId") ?? "unknown",
-    digit: params.get("Digits") ?? params.get("digit") ?? params.get("dtmf") ?? "",
+    digit: normalizeSpeechOrDigit(
+      params.get("Digits") ?? params.get("digit") ?? params.get("dtmf") ?? params.get("SpeechResult") ?? params.get("speech") ?? "",
+    ),
   };
 }
 

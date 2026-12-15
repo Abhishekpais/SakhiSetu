@@ -8,7 +8,7 @@ import { toE164 } from "@/lib/phone";
 
 const FREJUN_INITIATE_URL = "https://api.frejun.ai/api/v1/voice/calls/initiate";
 const CALL_TIMEOUT_MS = 10_000;
-const DEFAULT_PROMPT = "Press 1 to confirm, press 2 to decline.";
+const DEFAULT_PROMPT = "Please say your option: Yes or No.";
 const AUDIO_DIR = path.join(os.tmpdir(), "sakhisetu-ivr");
 const PROMPT_TEXT_FILE = path.join(AUDIO_DIR, "latest-prompt.txt");
 const CONTEXT_FILE = path.join(AUDIO_DIR, "latest-context.json");

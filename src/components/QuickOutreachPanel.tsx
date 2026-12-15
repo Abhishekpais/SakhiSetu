@@ -70,11 +70,36 @@ const LANG_LABEL: Record<SpeechLocale, string> = {
   as: "অসমীয়া — Assamese (as-IN)",
 };
 
+type SampleVoteOption = {
+  id: string;
+  orderId: string;
+  orderCode: string;
+  orderTitle: string;
+  kind: string;
+  question: string;
+  votedMemberIds: string[];
+};
+
+type SampleTaskOption = {
+  id: string;
+  orderId: string;
+  orderCode: string;
+  orderTitle: string;
+  memberId: string;
+  memberName: string;
+  assignedUnits: number;
+  completedUnits: number;
+};
+
 export function QuickOutreachPanel({
   orders = [],
+  sampleVotes = [],
+  sampleTasks = [],
   members = [],
 }: {
   orders?: OrderOption[];
+  sampleVotes?: SampleVoteOption[];
+  sampleTasks?: SampleTaskOption[];
   members?: MemberContact[];
 }) {
   const router = useRouter();
@@ -98,8 +123,8 @@ export function QuickOutreachPanel({
     const voted = new Set(defaultOrder?.votedMemberIds ?? []);
     return members.filter((m) => m.phone && !voted.has(m.id)).map((m) => m.phone);
   });
-  const [ivrPrompt, setIvrPrompt] = useState("Press 1 to confirm, press 2 to decline.");
-  const [ivrPurpose, setIvrPurpose] = useState<"vote" | "units">("vote");
+  const [ivrPrompt, setIvrPrompt] = useState("Please say your option: Yes or No.");
+  const [ivrPurpose, setIvrPurpose] = useState<"vote" | "sample_vote" | "units" | "sample_units">("vote");
   const [ivrUnitsInput, setIvrUnitsInput] = useState("5");
   const [ivrLocale, setIvrLocale] = useState<"en" | "hi" | "kn">("en");
   const [ivrStatus, setIvrStatus] = useState<StatusState>({ kind: "idle" });
@@ -175,6 +200,7 @@ export function QuickOutreachPanel({
         body: JSON.stringify({
           callerPhone: targetPhone,
           orderId: ivrOrderId || undefined,
+          mode: ivrPurpose === "sample_units" ? "sample" : "bulk",
           units: Number(ivrUnitsInput) || 1,
           callId: `sim-units-${Date.now()}`,
         }),
@@ -518,6 +544,44 @@ export function QuickOutreachPanel({
             </button>
           </div>
 
+          {(sampleVotes.length > 0 || sampleTasks.length > 0) ? (
+            <div className="flex flex-wrap gap-2">
+              {sampleVotes.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const sv = sampleVotes[0]!;
+                    const voted = new Set(sv.votedMemberIds);
+                    setSelectedPhones(members.filter((m) => m.phone && !voted.has(m.id)).map((m) => m.phone));
+                    setSmsMessage(`SakhiSetu Sample Vote (${sv.orderCode}): ${sv.question} Please vote Yes or No in SakhiSetu.`);
+                    setSmsEditable(true);
+                  }}
+                  className="rounded-[8px] border border-teal bg-surface-low px-2.5 py-1 text-xs font-semibold text-teal hover:bg-teal hover:text-white"
+                >
+                  + Sample Vote SMS ({sampleVotes.length})
+                </button>
+              ) : null}
+              {sampleTasks.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const st = sampleTasks[0]!;
+                    const phones = sampleTasks
+                      .filter((t) => t.orderId === st.orderId)
+                      .map((t) => members.find((m) => m.id === t.memberId)?.phone)
+                      .filter((p): p is string => Boolean(p));
+                    if (phones.length > 0) setSelectedPhones(phones);
+                    setSmsMessage(`SakhiSetu Sample Update (${st.orderCode}): Please update your completed sample units (${st.completedUnits}/${st.assignedUnits}) for ${st.orderTitle}.`);
+                    setSmsEditable(true);
+                  }}
+                  className="rounded-[8px] border border-teal bg-surface-low px-2.5 py-1 text-xs font-semibold text-teal hover:bg-teal hover:text-white"
+                >
+                  + Sample Units SMS ({sampleTasks.length})
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+
           {voiceError ? (
             <p className="rounded-[8px] border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
               {voiceError}
@@ -829,18 +893,53 @@ export function QuickOutreachPanel({
             <select
               value={ivrPurpose}
               onChange={(e) => {
-                const next = e.target.value === "units" ? "units" : "vote";
+                const next = e.target.value as "vote" | "sample_vote" | "units" | "sample_units";
                 setIvrPurpose(next);
-                setIvrPrompt(
-                  next === "units"
-                    ? "Hello from SakhiSetu. Please enter the number of units you completed on your keypad and press hash."
-                    : "Press 1 to confirm, press 2 to decline.",
-                );
+                if (next === "sample_units") {
+                  const task = sampleTasks[0];
+                  if (task) {
+                    setIvrOrderId(task.orderId);
+                    const targetPhones = sampleTasks
+                      .filter((st) => st.orderId === task.orderId)
+                      .map((st) => members.find((m) => m.id === st.memberId)?.phone)
+                      .filter((p): p is string => Boolean(p));
+                    if (targetPhones.length > 0) setSelectedIvrPhones(targetPhones);
+                  }
+                  setIvrPrompt(
+                    task
+                      ? `Namaste from SakhiSetu. Please say how many sample units you completed for ${task.orderTitle}.`
+                      : "Namaste from SakhiSetu. Please say how many sample units you completed.",
+                  );
+                } else if (next === "sample_vote") {
+                  const sv = sampleVotes[0];
+                  if (sv) {
+                    setIvrOrderId(sv.orderId);
+                    const voted = new Set(sv.votedMemberIds);
+                    setSelectedIvrPhones(
+                      members.filter((m) => m.phone && !voted.has(m.id)).map((m) => m.phone),
+                    );
+                  }
+                  setIvrPrompt(
+                    sv
+                      ? `${sv.question} Please say your option: Yes or No.`
+                      : "Please say your option for Sample Approval: Yes or No.",
+                  );
+                } else if (next === "units") {
+                  setIvrPrompt("Namaste from SakhiSetu. Please say the number of completed units.");
+                } else {
+                  setIvrPrompt("Please say your option: Yes or No.");
+                }
               }}
               className={inputClass}
             >
-              <option value="vote">Vote on Order (Press 1 = YES, Press 2 = NO)</option>
-              <option value="units">Collect Completed Units (Keypad Entry → Member List)</option>
+              <option value="vote">Vote on Order (Say YES or NO)</option>
+              <option value="sample_vote">
+                Vote on Sample Approval ({sampleVotes.length} open — Say YES or NO)
+              </option>
+              <option value="units">Collect Bulk Production Units (Say Completed Units)</option>
+              <option value="sample_units">
+                Collect Sample Update Units ({sampleTasks.length} active — Say Sample Units)
+              </option>
             </select>
           </label>
           <label className="block">
@@ -916,7 +1015,7 @@ export function QuickOutreachPanel({
             >
               {ivrStatus.kind === "sending" ? "Calling..." : "Start IVR Call"}
             </button>
-            {ivrPurpose === "units" ? (
+            {ivrPurpose === "units" || ivrPurpose === "sample_units" ? (
               <div className="flex items-center gap-2">
                 <input
                   type="number"
@@ -924,7 +1023,7 @@ export function QuickOutreachPanel({
                   max={500}
                   value={ivrUnitsInput}
                   onChange={(e) => setIvrUnitsInput(e.target.value)}
-                  aria-label="Keypad units completed"
+                  aria-label="Completed units"
                   className={`${inputClass} w-24`}
                 />
                 <button
@@ -933,7 +1032,11 @@ export function QuickOutreachPanel({
                   disabled={simLoading}
                   className="min-h-[44px] rounded-[8px] border border-teal bg-white px-3 text-xs font-semibold text-teal hover:bg-surface-low disabled:opacity-60"
                 >
-                  {simLoading ? "Recording..." : "Simulate Keypad Units → Member List"}
+                  {simLoading
+                    ? "Recording..."
+                    : ivrPurpose === "sample_units"
+                      ? "Simulate Sample Units → Order"
+                      : "Simulate Units → Member List"}
                 </button>
               </div>
             ) : (
@@ -944,7 +1047,7 @@ export function QuickOutreachPanel({
                   disabled={simLoading}
                   className="min-h-[44px] rounded-[8px] border border-success bg-white px-3 text-xs font-semibold text-success hover:bg-surface-low disabled:opacity-60"
                 >
-                  {simLoading ? "Simulating..." : "Simulate Press 1 (YES)"}
+                  {simLoading ? "Simulating..." : "Simulate Say YES"}
                 </button>
                 <button
                   type="button"
@@ -952,7 +1055,7 @@ export function QuickOutreachPanel({
                   disabled={simLoading}
                   className="min-h-[44px] rounded-[8px] border border-danger bg-white px-3 text-xs font-semibold text-danger hover:bg-surface-low disabled:opacity-60"
                 >
-                  {simLoading ? "Simulating..." : "Simulate Press 2 (NO)"}
+                  {simLoading ? "Simulating..." : "Simulate Say NO"}
                 </button>
               </>
             )}

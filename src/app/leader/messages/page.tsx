@@ -15,7 +15,7 @@ export default async function LeaderMessagesPage({
   const sp = await searchParams;
   if (!user.shgId) throw new Error("no SHG");
 
-  const [members, orders] = await Promise.all([
+  const [members, orders, decisionVotes, sampleTasks] = await Promise.all([
     db.member.findMany({
       where: { shgId: user.shgId, active: true },
       orderBy: { memberNo: "asc" },
@@ -36,6 +36,22 @@ export default async function LeaderMessagesPage({
         },
       },
       take: 10,
+    }),
+    db.orderDecisionVote.findMany({
+      where: { status: "OPEN", order: { shgId: user.shgId } },
+      include: {
+        order: { select: { id: true, code: true, title: true } },
+        ballots: { select: { memberId: true } },
+      },
+      orderBy: { opensAt: "desc" },
+    }),
+    db.sampleTask.findMany({
+      where: { status: { in: ["ASSIGNED", "IN_PROGRESS"] }, order: { shgId: user.shgId } },
+      include: {
+        order: { select: { id: true, code: true, title: true } },
+        member: { select: { id: true, name: true } },
+      },
+      orderBy: { createdAt: "desc" },
     }),
   ]);
   const reachable = members.filter((member) => Boolean(member.phone));
@@ -58,6 +74,25 @@ export default async function LeaderMessagesPage({
             title: o.title,
             voteStatus: o.vote?.status ?? null,
             votedMemberIds: o.vote?.ballots.map((b) => b.memberId) ?? [],
+          }))}
+          sampleVotes={decisionVotes.map((dv) => ({
+            id: dv.id,
+            orderId: dv.orderId,
+            orderCode: dv.order.code,
+            orderTitle: dv.order.title,
+            kind: dv.kind,
+            question: dv.question,
+            votedMemberIds: dv.ballots.map((b) => b.memberId),
+          }))}
+          sampleTasks={sampleTasks.map((st) => ({
+            id: st.id,
+            orderId: st.orderId,
+            orderCode: st.order.code,
+            orderTitle: st.order.title,
+            memberId: st.memberId,
+            memberName: st.member.name,
+            assignedUnits: st.assignedUnits,
+            completedUnits: st.completedUnits,
           }))}
           members={reachable.map((m) => ({
             id: m.id,

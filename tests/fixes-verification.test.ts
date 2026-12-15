@@ -66,18 +66,18 @@ describe("Sign Out and Protected Route Guard", () => {
 describe("IVR XML flow & DTMF", () => {
   it("orders Greeting -> Message -> Options in en, hi, kn", () => {
     expect(buildOrderedIvrScript("Confirm order 1002.", "en")).toContain("Namaste from SakhiSetu.");
-    expect(buildOrderedIvrScript("Confirm order 1002.", "en")).toContain("Press 1 for Yes.");
+    expect(buildOrderedIvrScript("Confirm order 1002.", "en")).toContain("Please say your option: Yes or No.");
     expect(buildOrderedIvrScript("ऑर्डर पक्का करें।", "hi")).toContain("सखीसेतु की ओर से नमस्ते");
-    expect(buildOrderedIvrScript("ಆರ್ಡರ್ ದೃಢೀಕರಿಸಿ.", "kn")).toContain("1 ಒತ್ತಿರಿ");
+    expect(buildOrderedIvrScript("ಆರ್ಡರ್ ದೃಢೀಕರಿಸಿ.", "kn")).toContain("ದಯವಿಟ್ಟು ನಿಮ್ಮ ಆಯ್ಕೆಯನ್ನು ಹೇಳಿ");
   });
 
-  it("generates escaped Gather DTMF XML and caps retries at 2", () => {
+  it("generates escaped Gather speech+DTMF XML and caps retries at 2", () => {
     const xml = buildPromptGatherXml({
       actionUrl: "https://example.com/api/ivr/vote?format=xml&a=1&b=2",
       message: "Check <batch> & confirm",
       locale: "en",
     });
-    expect(xml).toContain('<Gather input="dtmf" numDigits="1" timeout="10" method="POST"');
+    expect(xml).toContain('<Gather input="speech dtmf" language="en-IN" numDigits="1" timeout="10" method="POST"');
     expect(xml).toContain("Check &lt;batch&gt; &amp; confirm");
 
     const okXml = buildVoteResultXml({

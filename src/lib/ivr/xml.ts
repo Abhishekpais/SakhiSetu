@@ -21,27 +21,27 @@ const SCRIPT_COPY: Record<
 > = {
   en: {
     greeting: "Namaste from SakhiSetu.",
-    options: "Press 1 for Yes. Press 2 for No.",
+    options: "Please say your option: Yes or No.",
     confirmed: "Thank you, your vote is recorded as Yes. Goodbye.",
     declined: "Thank you, your vote is recorded as No. Goodbye.",
-    invalid: "We did not receive a valid key.",
-    goodbye: "No valid key received. Thank you, goodbye.",
+    invalid: "We did not hear a clear response.",
+    goodbye: "No response received. Thank you, goodbye.",
   },
   hi: {
     greeting: "सखीसेतु की ओर से नमस्ते।",
-    options: "हाँ के लिए 1 दबाएं। नहीं के लिए 2 दबाएं।",
+    options: "कृपया अपना विकल्प बोलें: हाँ या नहीं।",
     confirmed: "धन्यवाद, आपका वोट हाँ के रूप में दर्ज हो गया है। नमस्ते।",
     declined: "धन्यवाद, आपका वोट नहीं के रूप में दर्ज हो गया है। नमस्ते।",
-    invalid: "हमें कोई मान्य बटन प्राप्त नहीं हुआ।",
-    goodbye: "कोई मान्य बटन प्राप्त नहीं हुआ। धन्यवाद, नमस्ते।",
+    invalid: "हमें आपका स्पष्ट उत्तर नहीं मिला।",
+    goodbye: "कोई उत्तर नहीं मिला। धन्यवाद, नमस्ते।",
   },
   kn: {
     greeting: "ಸಖೀಸೇತುವಿನಿಂದ ನಮಸ್ಕಾರ.",
-    options: "ಹೌದು ಎಂದು ತಿಳಿಸಲು 1 ಒತ್ತಿರಿ. ಇಲ್ಲ ಎಂದು ತಿಳಿಸಲು 2 ಒತ್ತಿರಿ.",
+    options: "ದಯವಿಟ್ಟು ನಿಮ್ಮ ಆಯ್ಕೆಯನ್ನು ಹೇಳಿ: ಹೌದು ಅಥವಾ ಇಲ್ಲ.",
     confirmed: "ಧನ್ಯವಾದಗಳು, ನಿಮ್ಮ ಮತ ಹೌದು ಎಂದು ದಾಖಲಾಗಿದೆ. ನಮಸ್ಕಾರ.",
     declined: "ಧನ್ಯವಾದಗಳು, ನಿಮ್ಮ ಮತ ಇಲ್ಲ ಎಂದು ದಾಖಲಾಗಿದೆ. ನಮಸ್ಕಾರ.",
-    invalid: "ನಮಗೆ ಮಾನ್ಯವಾದ ಕೀ ಒತ್ತುವಿಕೆ ಬಂದಿಲ್ಲ.",
-    goodbye: "ಮಾನ್ಯವಾದ ಕೀ ಒತ್ತುವಿಕೆ ಬಂದಿಲ್ಲ. ಧನ್ಯವಾದಗಳು, ನಮಸ್ಕಾರ.",
+    invalid: "ನಿಮ್ಮ ಸ್ಪಷ್ಟ ಉತ್ತರ ಕೇಳಿಸಲಿಲ್ಲ.",
+    goodbye: "ಯಾವುದೇ ಉತ್ತರ ಬಂದಿಲ್ಲ. ಧನ್ಯವಾದಗಳು, ನಮಸ್ಕಾರ.",
   },
 };
 
@@ -61,7 +61,7 @@ export function buildOrderedIvrScript(messageText: string, locale: IvrXmlLocale,
   const copy = SCRIPT_COPY[locale];
   const clean = messageText.trim();
   const isUnitsPrompt = mode === "units" || /units?\s+(?:you\s+)?(?:completed|made)|enter\s+the\s+number\s+of\s+units/i.test(clean);
-  const hasOptions = isUnitsPrompt || /(?:press\s*1|1\s*दबा|1\s*ಒತ್ತಿ)/i.test(clean);
+  const hasOptions = isUnitsPrompt || /(?:say your option|विकल्प बोलें|ಆಯ್ಕೆಯನ್ನು ಹೇಳಿ|press\s*1|1\s*दबा|1\s*ಒತ್ತಿ)/i.test(clean);
   const body = clean || copy.options;
   return hasOptions ? `${copy.greeting} ${body}` : `${copy.greeting} ${body} ${copy.options}`;
 }
@@ -94,8 +94,8 @@ export function buildPromptGatherXml(input: {
 
   const gatherAttrs =
     mode === "units"
-      ? `input="dtmf" numDigits="4" finishOnKey="#" timeout="10" method="POST" action="${action}"`
-      : `input="dtmf" numDigits="1" timeout="10" method="POST" action="${action}"`;
+      ? `input="speech dtmf" language="${lang}" numDigits="4" finishOnKey="#" timeout="10" method="POST" action="${action}"`
+      : `input="speech dtmf" language="${lang}" numDigits="1" timeout="10" method="POST" action="${action}"`;
 
   return [
     `<?xml version="1.0" encoding="UTF-8"?>`,

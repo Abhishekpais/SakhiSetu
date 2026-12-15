@@ -332,7 +332,7 @@ export async function assignOrderSampleTasks(
       const promptText =
         `Namaste. You have received a sample production task from SakhiSetu. ` +
         `Your assigned product is ${order.title}. Your assigned sample quantity is ${input.unitsPerMember}. ` +
-        `Please enter the number of units completed using your phone keypad.`;
+        `Please say the number of sample units you have completed.`;
       const callRes = await initiateFrejunCall({
         phone: member.phone,
         promptText,
