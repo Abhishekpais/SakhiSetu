@@ -67,7 +67,7 @@ export async function openVoteAction(formData: FormData): Promise<void> {
   let target: string;
   try {
     await openVote(orderId, user);
-    target = flashUrl(orderPath(orderId), { ok: "voteOpen" });
+    target = flashUrl(`/leader/messages?orderId=${encodeURIComponent(orderId)}&purpose=vote`, { ok: "voteOpen" });
   } catch (error) {
     target = flashUrl(orderPath(orderId), { err: errorCode(error) });
   }

@@ -50,7 +50,7 @@ export async function openDecisionVoteAction(formData: FormData): Promise<void> 
       user,
     );
     revalidateOrderRoutes(orderId);
-    target = flashUrl(`/leader/orders/${orderId}`, { ok: "voteOpened" });
+    target = flashUrl(`/leader/messages?orderId=${encodeURIComponent(orderId)}&purpose=sample_vote`, { ok: "voteOpened" });
   } catch (error) {
     target = flashUrl(`/leader/orders/${orderId}`, { err: errorCode(error) });
   }

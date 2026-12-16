@@ -98,11 +98,15 @@ export function QuickOutreachPanel({
   sampleVotes = [],
   sampleTasks = [],
   members = [],
+  initialOrderId,
+  initialPurpose,
 }: {
   orders?: OrderOption[];
   sampleVotes?: SampleVoteOption[];
   sampleTasks?: SampleTaskOption[];
   members?: MemberContact[];
+  initialOrderId?: string;
+  initialPurpose?: "vote" | "sample_vote" | "units" | "sample_units";
 }) {
   const router = useRouter();
   const [smsPhone, setSmsPhone] = useState("");
@@ -118,9 +122,12 @@ export function QuickOutreachPanel({
   const [dltNotice, setDltNotice] = useState<string | null>(null);
   const [proofreadingTarget, setProofreadingTarget] = useState<"sms" | "ivr" | null>(null);
 
-  const defaultOrder = orders.find((o) => o.voteStatus === "OPEN") ?? orders[0];
+  const defaultOrder =
+    (initialOrderId ? orders.find((o) => o.id === initialOrderId) : undefined) ??
+    orders.find((o) => o.voteStatus === "OPEN") ??
+    orders[0];
   const [ivrPhone, setIvrPhone] = useState("");
-  const [ivrOrderId, setIvrOrderId] = useState(defaultOrder?.id ?? "");
+  const [ivrOrderId, setIvrOrderId] = useState(defaultOrder?.id ?? initialOrderId ?? "");
   const [selectedIvrPhones, setSelectedIvrPhones] = useState<string[]>(() => {
     const voted = new Set(defaultOrder?.votedMemberIds ?? []);
     return members.filter((m) => m.phone && !voted.has(m.id)).map((m) => m.phone);
@@ -131,7 +138,9 @@ export function QuickOutreachPanel({
       ? `Order ${defaultOrder.code}: ${defaultOrder.title}. You will earn about ${share} rupees for your share. Please say your option: Yes or No.`
       : "Please say your option: Yes or No.";
   });
-  const [ivrPurpose, setIvrPurpose] = useState<"vote" | "sample_vote" | "units" | "sample_units">("vote");
+  const [ivrPurpose, setIvrPurpose] = useState<"vote" | "sample_vote" | "units" | "sample_units">(
+    initialPurpose ?? "vote",
+  );
   const [ivrUnitsInput, setIvrUnitsInput] = useState("5");
   const [ivrLocale, setIvrLocale] = useState<"en" | "hi" | "kn">("en");
   const [ivrStatus, setIvrStatus] = useState<StatusState>({ kind: "idle" });

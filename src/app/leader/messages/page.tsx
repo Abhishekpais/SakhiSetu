@@ -8,7 +8,7 @@ import { getLocale, t } from "@/lib/i18n";
 export default async function LeaderMessagesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ ok?: string; err?: string }>;
+  searchParams: Promise<{ ok?: string; err?: string; orderId?: string; purpose?: string }>;
 }) {
   const user = await requireRole("LEADER");
   const locale = await getLocale();
@@ -71,6 +71,14 @@ export default async function LeaderMessagesPage({
         </Card>
       ) : (
         <QuickOutreachPanel
+          initialOrderId={sp.orderId}
+          initialPurpose={
+            sp.purpose === "sample_vote" || sp.purpose === "units" || sp.purpose === "sample_units"
+              ? sp.purpose
+              : sp.purpose === "vote"
+                ? "vote"
+                : undefined
+          }
           orders={orders.map((o) => ({
             id: o.id,
             code: o.code,
