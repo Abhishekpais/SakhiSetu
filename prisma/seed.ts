@@ -164,8 +164,8 @@ async function main() {
   if (!buyerUser.buyer) throw new Error("buyer create failed");
 
   for (const [code, name, pinValue] of [
-    ["OPS-01", "Divya Nair", "25803691"],
-    ["OPS-02", "Ravi Menon", "14703692"],
+    ["OPS-01", "ops1", "25803691"],
+    ["OPS-02", "ops2", "14703692"],
   ] as const) {
     await db.user.create({
       data: {

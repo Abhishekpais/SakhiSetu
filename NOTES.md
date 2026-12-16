@@ -24,8 +24,8 @@ A local `.env` is already present for development; it holds only a dev pepper an
 | Member | `KA-0412-07` (also 02–12) | `4821` | Producer |
 | Team Leader | `KA-0412-01` | `246813` | Lakshmi Devi |
 | Buyer | `BUY-CRAFT-01` | `135792` | Ananya Traders |
-| Ops | `OPS-01` | `25803691` | Divya (approver) |
-| Ops | `OPS-02` | `14703692` | Ravi (second approver) |
+| Ops | `OPS-01` | `25803691` | ops1 (approver) |
+| Ops | `OPS-02` | `14703692` | ops2 (second approver) |
 
 Request a reset/policy change with OPS-01 and approve it with OPS-02 — the same user cannot
 approve her own request. Seeded orders: `ORD-1001` awaiting sample approval, `ORD-1002` voting,
