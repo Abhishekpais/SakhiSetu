@@ -320,7 +320,8 @@ async function runSakhiAction(
       };
     }
     const requestedAction = parseAction(message);
-    if (!requestedAction) {
+    const mentionsVote = /\bvote\b|वोट|मत|ಮತ|ವೋಟ್|வாக்க|ఓటు|ভোট|મત|വോട്ട്|ਵੋਟ|ଭୋଟ୍|ভোট/i.test(message);
+    if (!requestedAction || (requestedAction === "OPEN_VOTE" && !mentionsVote)) {
       const fastNav = parseNavigationWithRoleCheck(message, "LEADER");
       if (fastNav?.status === "ok") {
         const tabName = t(locale, fastNav.target.labelKey);
