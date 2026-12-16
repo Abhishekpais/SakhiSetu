@@ -779,6 +779,63 @@ export default async function LeaderOrderPage({
         }))}
       />
 
+      <Card title="Meeting Minutes & Complete Order Record">
+        <div className="space-y-4">
+          <div className="grid gap-2 rounded-card border border-line bg-[#f9f6ef] p-3 text-xs sm:grid-cols-3">
+            <div>
+              <span className="text-muted">Order &amp; Buyer:</span>{" "}
+              <span className="font-semibold text-ink">{order.code} · {order.buyer.org}</span>
+            </div>
+            <div>
+              <span className="text-muted">Votes:</span>{" "}
+              <span className="font-semibold text-ink">
+                Order ({order.vote?.status ?? "—"}) · Sample ({sampleVote?.status ?? "—"}) · Final ({finalVote?.status ?? "—"})
+              </span>
+            </div>
+            <div>
+              <span className="text-muted">Samples / Bulk / Payout:</span>{" "}
+              <span className="font-semibold text-ink">
+                {order.sampleVersions.length} ver · {verifiedUnits}/{order.units} {order.unitLabel} · {payout?.status ?? "PENDING"}
+              </span>
+            </div>
+          </div>
+
+          <MinutesVoiceForm
+            orderId={order.id}
+            locale={locale}
+            action={saveMinutesAction}
+            inputClass={inputClass}
+            labels={{
+              title: t(locale, "leader.order.minutes.title"),
+              body: t(locale, "leader.order.minutes.body"),
+              consent: t(locale, "leader.order.minutes.consent"),
+              save: t(locale, "leader.order.minutes.save"),
+              listen: t(locale, "common.listen"),
+            }}
+          />
+
+          {order.minutes.length > 0 ? (
+            <ul className="space-y-2">
+              {order.minutes.map((minute) => (
+                <li key={minute.id} className="rounded-card border border-line bg-white p-3 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-muted">
+                      {minute.title ? `${minute.title} · ` : ""}
+                      {formatDateIN(minute.meetingDate ?? minute.createdAt)}
+                      {minute.attendeesCount ? ` · ${minute.attendeesCount} attended` : ""}
+                    </span>
+                    <AudioButton text={minute.text} locale={locale} label={t(locale, "common.listen")} />
+                  </div>
+                  <p className="mt-1 text-ink">{minute.text}</p>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-xs text-muted">No meeting minutes recorded for this order yet.</p>
+          )}
+        </div>
+      </Card>
+
       {activityLogs.length > 0 ? (
         <Card title="Order Activity History">
           <ul className="space-y-1 text-xs text-muted">
