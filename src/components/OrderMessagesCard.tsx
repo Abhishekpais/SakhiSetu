@@ -123,6 +123,7 @@ export function OrderMessagesCard({
                           month: "short",
                           hour: "2-digit",
                           minute: "2-digit",
+                          timeZone: "Asia/Kolkata",
                         })}
                       </span>
                       <AudioButton text={msg.body} locale={locale} label="Listen" />

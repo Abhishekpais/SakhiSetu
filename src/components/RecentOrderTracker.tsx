@@ -81,7 +81,13 @@ export function RecentOrderTracker({
               {order.code} · {order.title}
             </p>
             <p className="text-xs text-muted">
-              {order.units} {order.unitLabel} · Due {order.dueAt.toLocaleDateString()}
+              {order.units} {order.unitLabel} · Due{" "}
+              {order.dueAt.toLocaleDateString("en-IN", {
+                day: "2-digit",
+                month: "short",
+                year: "numeric",
+                timeZone: "Asia/Kolkata",
+              })}
               {subtitleExtra ? ` · ${subtitleExtra}` : ""}
             </p>
           </div>
