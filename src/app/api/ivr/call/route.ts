@@ -9,7 +9,7 @@ const CallSchema = z.object({
   commentText: z.string().trim().optional(),
   orderId: z.string().trim().optional(),
   locale: z.enum(["en", "hi", "kn"]).optional(),
-  mode: z.enum(["vote", "units"]).optional(),
+  mode: z.enum(["vote", "sample_vote", "units", "sample_units"]).optional(),
 });
 
 /**
@@ -33,9 +33,16 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
 
+  const normalizedMode: "vote" | "units" | undefined =
+    parsed.data.mode === "sample_units" || parsed.data.mode === "units"
+      ? "units"
+      : parsed.data.mode === "sample_vote" || parsed.data.mode === "vote"
+        ? "vote"
+        : undefined;
+
   try {
     if (hasFrejun()) {
-      const result = await initiateFrejunCall(parsed.data);
+      const result = await initiateFrejunCall({ ...parsed.data, mode: normalizedMode });
       return Response.json({ ok: true, mode: "frejun-voice-agent", gatewayStatus: result.status, result: result.data });
     }
     const result = await initiateSelfHostedIvrCall(parsed.data);

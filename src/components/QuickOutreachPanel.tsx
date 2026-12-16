@@ -463,6 +463,7 @@ export function QuickOutreachPanel({
 
     let sent = 0;
     let failed = 0;
+    let lastError = "";
     for (let index = 0; index < targets.length; index += 1) {
       const phone = targets[index]!;
       const startedAt = Date.now();
@@ -485,15 +486,17 @@ export function QuickOutreachPanel({
             mode: ivrPurpose,
           }),
         });
-        const json = (await res.json()) as { ok?: boolean };
+        const json = (await res.json()) as { ok?: boolean; error?: string };
         if (res.ok && json.ok) {
           sent += 1;
           callOk = true;
         } else {
           failed += 1;
+          if (json.error) lastError = json.error;
         }
-      } catch {
+      } catch (err) {
         failed += 1;
+        lastError = err instanceof Error ? err.message : "Network error";
       }
       await refreshIvrStatuses();
       if (callOk && index < targets.length - 1) {
@@ -504,7 +507,7 @@ export function QuickOutreachPanel({
 
     setIvrStatus({
       kind: sent > 0 ? "ok" : "err",
-      text: `Completed one-by-one IVR calls: ${sent} sent${failed > 0 ? `, ${failed} failed` : ""}.`,
+      text: `Completed one-by-one IVR calls: ${sent} sent${failed > 0 ? `, ${failed} failed` : ""}.${failed > 0 && lastError ? ` (${lastError})` : ""}`,
     });
   }
 
