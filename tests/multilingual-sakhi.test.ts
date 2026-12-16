@@ -74,5 +74,23 @@ describe("12-language support & Sakhi AI multilingual capabilities", () => {
 
     expect(isCheckNewOrderQuery("புதிய ஆர்டர்")).toBe(true);
     expect(isClearHighlightIntent("நீக்கு")).toBe(true);
+
+    // Direct tab names without explicit verb + highlightSelector across languages
+    expect(parseNavigationWithRoleCheck("ಆರ್ಡರ್", "LEADER")).toMatchObject({
+      status: "ok",
+      target: { path: "/leader/orders" },
+    });
+    expect(parseNavigationWithRoleCheck("भुगतान", "LEADER")).toMatchObject({
+      status: "ok",
+      target: { path: "/leader/payouts" },
+    });
+    expect(parseNavigationWithRoleCheck("ಮಾರುಕಟ್ಟೆ", "BUYER")).toMatchObject({
+      status: "ok",
+      target: { path: "/buyer/marketplace" },
+    });
+    expect(parseNavigationWithRoleCheck("उत्पाद", "LEADER")).toMatchObject({
+      status: "ok",
+      target: { path: "/leader/products" },
+    });
   });
 });

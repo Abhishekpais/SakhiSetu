@@ -72,6 +72,8 @@ export type SakhiReply = {
   action?: SakhiActionView;
   /** Which engine wrote the answer: the rules, or a named model. */
   source?: string;
+  /** Skip LLM post-translation when text is already localized via t(locale, ...). */
+  skipLocalize?: boolean;
 };
 
 const RUNNABLE = new Set(["SEND_SAMPLE", "OPEN_VOTE", "CLOSE_VOTE", "ALLOCATE", "PAYOUT"]);
@@ -115,7 +117,7 @@ function parseHistory(raw: string): ChatTurn[] {
 }
 
 async function localizeReply(reply: SakhiReply, locale: Locale, role: AgentRole): Promise<SakhiReply> {
-  if (locale === "en" || !reply.text) return reply;
+  if (reply.skipLocalize || locale === "en" || !reply.text) return reply;
   const model = companionModel();
   if (!model.available) return reply;
   const targetLang = LOCALE_NAME[locale];
@@ -300,6 +302,52 @@ async function runSakhiAction(
   }
 
   const code = (codeField || extractOrderCode(message) || "").toUpperCase();
+
+  // Fast path: highlight & tab navigation without waiting for group-wide Prisma queries.
+  if (message && !code && !explicitStep && !isQuestion(message)) {
+    const fastHighlight = parseHighlightTarget(message, "LEADER");
+    if (fastHighlight) {
+      return {
+        text: fastHighlight.label,
+        action: {
+          kind: "navigate",
+          label: fastHighlight.label,
+          path: fastHighlight.path,
+          undo: true,
+          highlight: { selector: fastHighlight.selector, label: fastHighlight.label },
+        },
+        source: t(locale, "agent.sourceRules"),
+      };
+    }
+    const requestedAction = parseAction(message);
+    if (!requestedAction) {
+      const fastNav = parseNavigationWithRoleCheck(message, "LEADER");
+      if (fastNav?.status === "ok") {
+        const tabName = t(locale, fastNav.target.labelKey);
+        const label = t(locale, "agent.moved", { tab: tabName });
+        return {
+          text: label,
+          skipLocalize: true,
+          action: {
+            kind: "navigate",
+            label,
+            path: fastNav.target.path,
+            undo: true,
+            highlight: { selector: fastNav.target.highlightSelector, label: tabName },
+          },
+          source: t(locale, "agent.sourceRules"),
+        };
+      }
+      if (fastNav?.status === "forbidden") {
+        return {
+          text: t(locale, "agent.notAllowed", { tab: t(locale, fastNav.labelKey) }),
+          skipLocalize: true,
+          source: t(locale, "agent.sourceRules"),
+        };
+      }
+    }
+  }
+
   const [group, facts] = await Promise.all([
     readGroupFacts(user.shgId ?? ""),
     code ? readOrderFacts(code, user.shgId ?? "") : Promise.resolve(null),
@@ -637,10 +685,18 @@ async function runSakhiAction(
   // reply carries the destination so the user sees exactly where Sakhi went.
   const nav = message ? parseNavigationWithRoleCheck(message, "LEADER") : null;
   if (nav?.status === "ok" && (!targetFacts || !requested || !next || next.id !== requested)) {
-    const label = t(locale, "agent.moved", { tab: t(locale, nav.target.labelKey) });
+    const tabName = t(locale, nav.target.labelKey);
+    const label = t(locale, "agent.moved", { tab: tabName });
     return {
       text: label,
-      action: { kind: "navigate", label, path: nav.target.path, undo: true },
+      skipLocalize: true,
+      action: {
+        kind: "navigate",
+        label,
+        path: nav.target.path,
+        undo: true,
+        highlight: { selector: nav.target.highlightSelector, label: tabName },
+      },
       strategy: strategyView.length > 0 ? strategyView : undefined,
       source: t(locale, "agent.sourceRules"),
     };
@@ -648,6 +704,7 @@ async function runSakhiAction(
   if (nav?.status === "forbidden") {
     return {
       text: t(locale, "agent.notAllowed", { tab: t(locale, nav.labelKey) }),
+      skipLocalize: true,
       strategy: strategyView.length > 0 ? strategyView : undefined,
       source: t(locale, "agent.sourceRules"),
     };
@@ -655,6 +712,7 @@ async function runSakhiAction(
   if (nav?.status === "unclear" && !requested) {
     return {
       text: t(locale, "agent.clarifyNav"),
+      skipLocalize: true,
       strategy: strategyView.length > 0 ? strategyView : undefined,
       source: t(locale, "agent.sourceRules"),
     };
@@ -1045,22 +1103,32 @@ async function limitedAnswer(
   // "open my pay slip" moves the member's own app, never a leader screen.
   const nav = message ? parseNavigationWithRoleCheck(message, user.role) : null;
   if (nav?.status === "ok") {
-    const label = t(locale, "agent.moved", { tab: t(locale, nav.target.labelKey) });
+    const tabName = t(locale, nav.target.labelKey);
+    const label = t(locale, "agent.moved", { tab: tabName });
     return {
       text: label,
-      action: { kind: "navigate", label, path: nav.target.path, undo: true },
+      skipLocalize: true,
+      action: {
+        kind: "navigate",
+        label,
+        path: nav.target.path,
+        undo: true,
+        highlight: { selector: nav.target.highlightSelector, label: tabName },
+      },
       source: rules,
     };
   }
   if (nav?.status === "forbidden") {
     return {
       text: t(locale, "agent.notAllowed", { tab: t(locale, nav.labelKey) }),
+      skipLocalize: true,
       source: rules,
     };
   }
   if (nav?.status === "unclear") {
     return {
       text: t(locale, "agent.clarifyNav"),
+      skipLocalize: true,
       source: rules,
     };
   }

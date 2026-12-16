@@ -101,7 +101,12 @@ export function parseAction(text: string): SakhiAction | null {
   return null;
 }
 
-export type NavTarget = { actionId: NavActionId; labelKey: string; path: string };
+export type NavTarget = {
+  actionId: NavActionId;
+  labelKey: string;
+  path: string;
+  highlightSelector: string;
+};
 
 type TabSpec = NavTarget & { match: RegExp };
 
@@ -110,60 +115,84 @@ const LEADER_TABS: TabSpec[] = [
     actionId: "open_payouts",
     labelKey: "nav.leader.payouts",
     path: "/leader/payouts",
-    match: /payout|payment|pay|salary|भुगतान|पैसा|पेआउट|पगार|paisa|bhugtan|ಪಾವತಿ|ಹಣ|ಸಂಬಳ|hana|pavati/i,
+    highlightSelector: '[data-sakhi-id="leader-payouts-panel"], main h1, main',
+    match: /payout|payment|pay|salary|भुगतान|पैसा|पेआउट|पगार|paisa|bhugtan|ಪಾವತಿ|ಹಣ|ಸಂಬಳ|hana|pavati|பணம்|சம்பளம்|చెల్లింపు|డబ్బు|পেমেন্ট|বেতন|ચુકવણી|પગાર|പേയ്മെന്റ്|ശമ്പളം|ਭੁਗਤਾਨ|ਤਨਖਾਹ|ପେମେଣ୍ଟ|ଦରਮਾ|পৰিশোধ|দৰমহা/i,
   },
   {
     actionId: "open_handoffs",
     labelKey: "nav.leader.handoffs",
     path: "/leader/handoffs",
-    match: /handoff|hand-off|share|हैंडऑफ|हैंडऑफ़|मदद|ಹಸ್ತಾಂತರ|ಸಹಾಯ/i,
+    highlightSelector: '[data-sakhi-id="leader-handoffs-panel"], main h1, main',
+    match: /handoff|hand-off|share|हैंडऑफ|हैंडऑफ़|मदद|ಹಸ್ತಾಂತರ|ಸಹಾಯ|பகிர்|మార్పిడి|হস্তান্তর|ફેરબદલ|കൈമാറ്റം|ਹੈਂਡਆਫ|ହସ୍ତାନ୍ତର|হস্তান্তৰ/i,
   },
   {
     actionId: "open_disputes",
     labelKey: "nav.leader.disputes",
     path: "/leader/disputes",
-    match: /dispute|complaint|शिकायत|विवाद|shikayat|vivad|ದೂರು|ವಿವಾದ|duru/i,
+    highlightSelector: 'main form, main h1, main',
+    match: /dispute|complaint|शिकायत|विवाद|shikayat|vivad|ದೂರು|ವಿವಾದ|duru|புகார்|ఫిర్యాదు|অভিযোগ|ફરિયાદ|പരാതി|ਸ਼ਿਕਾਇਤ|ଅଭିଯୋଗ|অভিযোগ/i,
   },
   {
     actionId: "open_members",
     labelKey: "nav.leader.members",
     path: "/leader/members",
-    match: /member|team|सदस्य|मेंबर|टीम|sadasya|ಸದಸ್ಯ|ತಂಡ/i,
+    highlightSelector: '[data-sakhi-id="leader-members-list"], main table, main h1, main',
+    match: /member|team|सदस्य|मेंबर|टीम|sadasya|ಸದಸ್ಯ|ಸದಸ್ಯರು|ತಂಡ|உறுப்பினர்|సభ్యులు|সদস্য|સભ્યો|അംഗങ്ങൾ|ਮੈਂਬਰ|ସଦସ୍ୟ|সদস্য/i,
   },
   {
     actionId: "open_esaras",
     labelKey: "nav.leader.esaras",
     path: "/leader/esaras",
-    match: /esaras|e-saras|ondc|ई-सरस|ईसरस|सरस|ಇ-ಸರಸ್|ಸರಸ್/i,
+    highlightSelector: 'main form, main h1, main',
+    match: /esaras|e-saras|ondc|ई-सरस|ईसरस|सरस|ಇ-ಸರಸ್|ಸರಸ್|இ-சரஸ்|ఇ-సరస్|ই-সরস|ઇ-સરસ|ഇ-സരസ്|ਈ-ਸਰਸ|ଇ-ସରସ୍|ই-সৰস/i,
   },
   {
     actionId: "open_messages",
     labelKey: "nav.leader.messages",
     path: "/leader/messages",
+    highlightSelector: '[data-sakhi-id="sms-send-btn"], [data-sakhi-id="ivr-call-btn"], main h1, main',
     match: /message\s*portal|msg\s*portal|sms\s*portal|message|sms|ivr|call|संदेश|मैसेज|कॉल|ಸಂದೇಶ|ಮೆಸೇಜ್|ಕರೆ|செய்தி|సందేశ|বার্তা|સંદેશ|സന്ദേശ|ਸੁਨੇਹ|ସନ୍ଦେଶ|বাৰ্তা/i,
+  },
+  {
+    actionId: "open_update",
+    labelKey: "nav.leader.products",
+    path: "/leader/products",
+    highlightSelector: 'main form, main table, main h1, main',
+    match: /product|pricing|price|catalog|उत्पाद|कीमत|मूल्य|ಉತ್ಪನ್ನ|ಬೆಲೆ|தயாரிப்பு|விலை|ఉత్పత్తి|ధర|পণ্য|দাম|ઉત્પાદન|કિંમત|ഉൽപ്പന്നം|വില|ਉਤਪਾਦ|ਕੀਮਤ|ଉତ୍ପାଦ|ମୂଲ୍ୟ|উৎপাদন|দাম/i,
+  },
+  {
+    actionId: "open_update",
+    labelKey: "nav.leader.procurement",
+    path: "/leader/procurement",
+    highlightSelector: 'main form, main table, main h1, main',
+    match: /procure|raw\s*material|supplier|purchase|सामग्री|खरीद|कच्चा\s*माल|ಕಚ್ಚಾ\s*ಸಾಮಗ್ರಿ|ಖರೀದಿ|கொள்முதல்|కొనుగోలు|সংগ্রহ|ખરીદી|സംഭരണം|ਖਰੀਦ|କ୍ରୟ|ক্ৰয়/i,
   },
   {
     actionId: "open_update",
     labelKey: "nav.member.update",
     path: "/leader/update",
-    match: /update\s*units?|units?\s*update|ಯೂನಿಟ್|यूनिट/i,
+    highlightSelector: 'main form, main h1, main',
+    match: /update\s*units?|units?\s*update|ಯೂನಿಟ್|ಘಟಕ|यूनिट|इकाई/i,
   },
   {
     actionId: "open_new_order",
     labelKey: "nav.buyer.new",
     path: "/leader/new",
-    match: /new\s*order|create\s*order|post\s*order|ಹೊಸ\s*ಆರ್ಡರ್|नया\s*ऑर्डर/i,
+    highlightSelector: 'main form, main h1, main',
+    match: /new\s*order|create\s*order|post\s*order|ಹೊಸ\s*ಆರ್ಡರ್|नया\s*ऑर्डर|புதிய\s*ஆர்டர்|కొత్త\s*ఆర్డర్|নতুন\s*অর্ডার|નવો\s*ઓર્ડર|പുതിയ\s*ഓർഡർ/i,
   },
   {
     actionId: "open_orders",
     labelKey: "nav.leader.orders",
     path: "/leader/orders",
-    match: /order|ऑर्डर|आर्डर|ಆರ್ಡರ್|ஆர்டர்|ఆర్డర్|ऑर्डर|অর্ডার|ઓર્ડર|ഓർഡർ|ਆਰਡਰ|ଅର୍ଡର|অৰ্ডাৰ/i,
+    highlightSelector: 'a[href^="/leader/orders/"], main table, main h1, main',
+    match: /order|ऑर्डर|आर्डर|ಆರ್ಡರ್|ஆர்டர்|ఆర్డర్|অর্ডার|ઓર્ડર|ഓർഡർ|ਆਰਡਰ|ଅର୍ଡର|অৰ্ডাৰ/i,
   },
   {
     actionId: "open_dashboard",
     labelKey: "nav.leader.dashboard",
     path: "/leader",
+    highlightSelector: '[data-sakhi-id="recent-order-tracker"], main h1, main',
     match: /dashboard|home|overview|डैशबोर्ड|होम|मुख्य|ಮುಖಪುಟ|ಡ್ಯಾಶ್ಬೋರ್ಡ್|ಡ್ಯಾಶ್\s*ಬೋರ್ಡ್|mukhyaputa|முகப்பு|హోమ్|मुख्यपृष्ठ|হোম|હોમ|ഹോം|ਹੋਮ|ହୋମ୍|হোম/i,
   },
 ];
@@ -173,43 +202,50 @@ const MEMBER_TABS: TabSpec[] = [
     actionId: "open_pay",
     labelKey: "nav.member.pay",
     path: "/member/pay",
-    match: /pay|payment|salary|slip|पैसा|भुगतान|सैलरी|पगार|स्लिप|paisa|pagar|ಪಾವತಿ|ಹಣ|ಸಂಬಳ|hana|pavati/i,
+    highlightSelector: '[data-sakhi-id="member-pay-panel"], main h1, main',
+    match: /pay|payment|salary|slip|पैसा|भुगतान|सैलरी|पगार|स्लिप|paisa|pagar|ಪಾವತಿ|ಹಣ|ದುಡ್ಡು|ಸಂಬಳ|hana|pavati|பணம்|சம்பளம்|చెల్లింపు|డబ్బు|টাকা|বেতন|ચુકવણી|પગાર|പേയ്മെന്റ്|ശമ്പളം|ਭੁਗਤਾਨ|ਤਨਖਾਹ|ପେମେଣ୍ଟ|ଦରਮਾ|পৰিশোধ|দৰমহা/i,
   },
   {
     actionId: "open_vote",
     labelKey: "nav.member.vote",
     path: "/member/vote",
+    highlightSelector: '[data-sakhi-id="vote-yes-btn"], main form, main h1, main',
     match: /vote|poll|मत|वोट|ಮತ|ವೋಟ್|mata|வாக்க|ఓటు|मतदान|ভোট|મતદાન|വോട്ട്|ਵੋਟ|ଭୋଟ୍|ভোট/i,
   },
   {
     actionId: "open_update",
     labelKey: "nav.member.update",
     path: "/member/update",
-    match: /update|finished|units|इकाई|इकाइयाँ|अपडेट|ಯೂನಿಟ್|ಘಟಕ|ಅಪ್ಡೇಟ್|புதுப்பி|అప్‌డేట్|अपडेट|আপডেট|અપડેટ|അപ്ഡേറ്റ്|ਅਪਡੇਟ|ଅପଡେଟ୍|আপডেট/i,
+    highlightSelector: '[data-sakhi-id="member-update-form"], main form, main h1, main',
+    match: /update|finished|units|इकाई|इकाइयाँ|अपडेट|ಯೂನಿಟ್|ಘಟಕ|ಅಪ್ಡೇಟ್|புதுப்பி|అప్‌డేట్|আপডেট|અપડેટ|അപ്ഡേറ്റ്|ਅਪਡੇਟ|ଅପଡେଟ୍|আপডেট/i,
   },
   {
     actionId: "open_handoffs",
     labelKey: "nav.member.handoff",
     path: "/member/handoff",
-    match: /handoff|hand-off|help|हैंडऑफ|मदद|सहायता|ಹಸ್ತಾಂತರ|ಸಹಾಯ/i,
+    highlightSelector: '[data-sakhi-id="member-handoff-form"], main form, main h1, main',
+    match: /handoff|hand-off|help|हैंडऑफ|मदद|सहायता|ಹಸ್ತಾಂತರ|ಸಹಾಯ|பகிர்|మార్పిడి|হস্তান্তর|ફેરબદલ|കൈമാറ്റം|ਹੈਂਡਆਫ|ହସ୍ତାନ୍ତର|হস্তান্তৰ/i,
   },
   {
     actionId: "open_ledger",
     labelKey: "nav.member.ledger",
     path: "/member/ledger",
-    match: /ledger|book|account|खाता|लेजर|खता|khata|ಲೆಡ್ಜರ್|ಖಾತೆ|khate/i,
+    highlightSelector: '[data-sakhi-id="member-ledger-panel"], main table, main h1, main',
+    match: /ledger|book|account|खाता|लेजर|खता|khata|ಲೆಡ್ಜರ್|ಖಾತೆ|khate|கணக்கு|ఖాతా|খাতা|ખાતું|കണക്ക്|ਖਾਤਾ|ଖାତା|হিসাপ/i,
   },
   {
     actionId: "open_tasks",
     labelKey: "nav.member.tasks",
     path: "/member/tasks",
-    match: /task|work|काम|कार्य|kaam|ಕೆಲಸ|ಕೆಲಸಗಳು|kelasa|வேலை|పని|काम|কাজ|કામ|ജോലി|ਕੰਮ|କାମ|কাম/i,
+    highlightSelector: 'main table, main a, main h1, main',
+    match: /task|work|काम|कार्य|kaam|ಕೆಲಸ|ಕೆಲಸಗಳು|kelasa|வேலை|పని|কাজ|કામ|ജോലി|ਕੰਮ|କାମ|কাম/i,
   },
   {
     actionId: "open_dashboard",
     labelKey: "nav.member.today",
     path: "/member",
-    match: /dashboard|today|home|डैशबोर्ड|आज|होम|ಮುಖಪುಟ|ಇಂದು|ಡ್ಯಾಶ್ಬೋರ್ಡ್|ಡ್ಯಾಶ್\s*ಬೋರ್ಡ್|aaj|indu/i,
+    highlightSelector: '[data-sakhi-id="recent-order-tracker"], main h1, main',
+    match: /dashboard|today|home|डैशबोर्ड|आज|होम|ಮುಖಪುಟ|ಇಂದು|ಡ್ಯಾಶ್ಬೋರ್ಡ್|ಡ್ಯಾಶ್\s*ಬೋರ್ಡ್|aaj|indu|முகப்பு|இன்று|హోమ్|ఈరోజు|হোম|আজ|હોમ|આજ|ഹോം|ഇന്ന്|ਹੋਮ|ਅੱਜ|ହୋମ୍|ଆଜି|হোম|আজি/i,
   },
 ];
 
@@ -218,43 +254,57 @@ const BUYER_TABS: TabSpec[] = [
     actionId: "open_new_order",
     labelKey: "nav.buyer.new",
     path: "/buyer/new",
-    match: /new order|create order|नया ऑर्डर|नया|ಹೊಸ ಆರ್ಡರ್|ಹೊಸ|hosa order/i,
+    highlightSelector: 'main form, main h1, main',
+    match: /new\s*order|create\s*order|नया\s*ऑर्डर|नया|ಹೊಸ\s*ಆರ್ಡರ್|ಹೊಸ|hosa\s*order|புதிய\s*ஆர்டர்|కొత్త\s*ఆర్డర్|নতুন\s*অর্ডার|નવો\s*ઓર્ડર|പുതിയ\s*ഓർഡർ|ਨਵਾਂ\s*ਆਰਡਰ|ନୂଆ\s*ଅର୍ଡର|নতুন\s*অৰ্ডাৰ/i,
+  },
+  {
+    actionId: "open_esaras",
+    labelKey: "nav.buyer.marketplace",
+    path: "/buyer/marketplace",
+    highlightSelector: 'main a, main h1, main',
+    match: /marketplace|market|shop|store|बाज़ार|बाजार|मार्केट|ಮಾರ್ಕೆಟ್|ಮಾರುಕಟ್ಟೆ|சந்தை|మార్కెట్|মার্কেট|બજાર|മാർക്കറ്റ്|ਮਾਰਕੀਟ|ମାର୍କେଟ|বজাৰ/i,
   },
   {
     actionId: "open_documents",
     labelKey: "nav.buyer.documents",
     path: "/buyer/documents",
-    match: /document|invoice|bill|बिल|दस्तावेज़|कागज|ದಾಖಲೆ|ಬಿಲ್/i,
+    highlightSelector: 'main table, main h1, main',
+    match: /document|invoice|bill|बिल|दस्तावेज़|कागज|ದಾಖಲೆ|ಬಿಲ್|ஆவணம்|பில்|పత్రం|బిల్లు|নথি|বিল|દસ્તાવેજ|બિલ|രേഖ|ബിൽ|ਦਸਤਾਵੇਜ਼|ਬਿੱਲ|ଦଲିଲ|ବିଲ୍|নথি|বিল/i,
   },
   {
     actionId: "open_disputes",
     labelKey: "nav.buyer.disputes",
     path: "/buyer/disputes",
-    match: /dispute|complaint|शिकायत|विवाद|ದೂರು|ವಿವಾದ/i,
+    highlightSelector: 'main form, main h1, main',
+    match: /dispute|complaint|शिकायत|विवाद|ದೂರು|ವಿವಾದ|புகார்|ఫిర్యాదు|অভিযোগ|ફરિયાદ|പരാതി|ਸ਼ਿਕਾਇਤ|ଅଭିଯୋଗ|অভিযোগ/i,
   },
   {
     actionId: "open_groups",
     labelKey: "nav.buyer.groups",
     path: "/buyer/groups",
-    match: /group|shg|समूह|ग्रुप|ಗುಂಪು|ಸಂಘ/i,
+    highlightSelector: 'main a, main h1, main',
+    match: /group|shg|समूह|ग्रुप|ಗುಂಪು|ಸಂಘ|குழு|బృందం|দল|જૂથ|ഗ്രൂപ്പ്|ਸਮੂਹ|ଦଳ|গোট/i,
   },
   {
     actionId: "open_esaras",
     labelKey: "nav.buyer.esaras",
     path: "/buyer/esaras",
-    match: /esaras|e-saras|ondc|catalog|ई-सरस|ईसरस|सरस|ಇ-ಸರಸ್|ಸರಸ್/i,
+    highlightSelector: 'main a, main h1, main',
+    match: /esaras|e-saras|ondc|catalog|ई-सरस|ईसरस|सरस|ಇ-ಸರಸ್|ಸರಸ್|இ-சரஸ்|ఇ-సరస్|ই-সরস|ઇ-સરસ|ഇ-സരസ്|ਈ-ਸਰਸ|ଇ-ସରସ୍|ই-সৰস/i,
   },
   {
     actionId: "open_orders",
     labelKey: "nav.buyer.orders",
     path: "/buyer/orders",
-    match: /order|ऑर्डर|आर्डर|ಆರ್ಡರ್/i,
+    highlightSelector: 'a[href^="/buyer/orders/"], main table, main h1, main',
+    match: /order|ऑर्डर|आर्डर|ಆರ್ಡರ್|ஆர்டர்|ఆర్డర్|অর্ডার|ઓર્ડર|ഓർഡർ|ਆਰਡਰ|ଅର୍ଡର|অৰ্ডাৰ/i,
   },
   {
     actionId: "open_dashboard",
     labelKey: "nav.buyer.dashboard",
     path: "/buyer",
-    match: /dashboard|home|overview|डैशबोर्ड|होम|मुख्य|ಮುಖಪುಟ|ಡ್ಯಾಶ್ಬೋರ್ಡ್|ಡ್ಯಾಶ್\s*ಬೋರ್ಡ್|mukhyaputa/i,
+    highlightSelector: '[data-sakhi-id="recent-order-tracker"], main h1, main',
+    match: /dashboard|home|overview|डैशबोर्ड|होम|मुख्य|ಮುಖಪುಟ|ಡ್ಯಾಶ್ಬೋರ್ಡ್|ಡ್ಯಾಶ್\s*ಬೋರ್ಡ್|mukhyaputa|முகப்பு|హోమ్|मुख्यपृष्ठ|হোম|હોમ|ഹോം|ਹੋਮ|ହୋମ୍|হোম/i,
   },
 ];
 
@@ -263,60 +313,69 @@ const OPS_TABS: TabSpec[] = [
     actionId: "open_onboarding",
     labelKey: "nav.ops.onboarding",
     path: "/ops/onboarding",
-    match: /onboard|new group|shg|समूह|नया समूह/i,
+    highlightSelector: 'main form, main h1, main',
+    match: /onboard|new\s*group|shg|समूह|नया\s*समूह|ಹೊಸ\s*ಗುಂಪು|ಸಂಘ/i,
   },
   {
     actionId: "open_policy",
     labelKey: "nav.ops.policy",
     path: "/ops/policy",
-    match: /policy|rule|quorum|नियम/i,
+    highlightSelector: 'main form, main h1, main',
+    match: /policy|rule|quorum|नियम|ನಿಯಮ|கொள்கை|విధానం|নীতি|નીતિ|നയം|ਨੀਤੀ|ନୀତି|নীতি/i,
   },
   {
     actionId: "open_payments",
     labelKey: "nav.ops.payments",
     path: "/ops/payments",
-    match: /payment|payout|bank|पैसा|भुगतान/i,
+    highlightSelector: 'main table, main h1, main',
+    match: /payment|payout|bank|पैसा|भुगतान|ಪಾವತಿ|ಹಣ|பணம்|చెల్లింపు|পেমেন্ট|ચુકવણી|പേയ്മെന്റ്|ਭੁਗਤਾਨ|ପେମେଣ୍ଟ|পৰিশোধ/i,
   },
   {
     actionId: "open_disputes",
     labelKey: "nav.ops.disputes",
     path: "/ops/disputes",
-    match: /dispute|complaint|विवाद|शिकायत/i,
+    highlightSelector: 'main table, main h1, main',
+    match: /dispute|complaint|विवाद|शिकायत|ದೂರು|ವಿವಾದ|புகார்|ఫిర్యాదు|অভিযোগ|ફરિયાદ|പരാതി|ਸ਼ਿਕਾਇਤ|ଅଭିଯୋଗ|অভিযোগ/i,
   },
   {
     actionId: "open_resets",
     labelKey: "nav.ops.resets",
     path: "/ops/resets",
-    match: /reset|pin|unlock|पिन/i,
+    highlightSelector: 'main form, main h1, main',
+    match: /reset|pin|unlock|पिन|ಪಿನ್|பின்|పిన్/i,
   },
   {
     actionId: "open_voice",
     labelKey: "nav.ops.voice",
     path: "/ops/voice",
-    match: /voice|ivr|call|कॉल|आवाज़/i,
+    highlightSelector: 'main table, main h1, main',
+    match: /voice|ivr|call|कॉल|आवाज़|ಕರೆ|ಧ್ವನಿ|அழை|కాల్|কল|કોલ|കോൾ|ਕਾਲ|କଲ୍|কল/i,
   },
   {
     actionId: "open_integrations",
     labelKey: "nav.ops.integrations",
     path: "/ops/integrations",
-    match: /integration|razorpay|sms|sarvam/i,
+    highlightSelector: 'main h1, main',
+    match: /integration|razorpay|sms|sarvam|इंटीग्रेशन|ಸಂಪರ್ಕ/i,
   },
   {
     actionId: "open_audit",
     labelKey: "nav.ops.audit",
     path: "/ops/audit",
-    match: /audit|log|report|ऑडिट/i,
+    highlightSelector: 'main table, main h1, main',
+    match: /audit|log|report|ऑडिट|ಲಾಗಿ|ವರದಿ/i,
   },
   {
     actionId: "open_dashboard",
     labelKey: "nav.ops.dashboard",
     path: "/ops",
-    match: /dashboard|home|overview|ops|डैशबोर्ड|होम/i,
+    highlightSelector: 'main h1, main',
+    match: /dashboard|home|overview|ops|डैशबोर्ड|होम|ಮುಖಪುಟ|ಡ್ಯಾಶ್ಬೋರ್ಡ್|முகப்பு|హోమ్|হোম|હોમ|ഹോം|ਹੋਮ|ହୋମ୍|হোম/i,
   },
 ];
 
 const NAV_VERB =
-  /\b(open|go to|go|show|switch|take me to|view|navigate|portal|page|screen|kholo|khol|kholiye|dikhao|dikha|dikhaiye|chalo|jao|le chalo|torisu|torisi|torsu|torsi|tere|tereyiri|hogu|hogi|nodu|nodisu|kaatu|kaattu|thira|chupinchu|teruvu|dakhva|ughda|dekhao)\b|खोल|दिखा|ले चलो|जाओ|चलो|उघडा|दाखवा|ತೆರೆ|ತೋರಿಸ|ಹೋಗ|ನೋಡು|திற|காட்டு|తెరువ|చూపించు|খোলো|দেখাও|ખોલો|બતાવો|തുറക്കൂ|കാണിക്കൂ|ਖੋਲ੍ਹੋ|ਦਿਖਾਓ|ଖୋଲ|ଦେଖାଅ|খোলক|দেখুৱাওক/i;
+  /\b(open|go to|go|show|switch|take me to|view|navigate|portal|tab|page|screen|kholo|khol|kholiye|dikhao|dikha|dikhaiye|chalo|jao|le chalo|torisu|torisi|torsu|torsi|tere|tereyiri|hogu|hogi|nodu|nodisu|kaatu|kaattu|thira|chupinchu|teruvu|dakhva|ughda|dekhao)\b|खोल|दिखा|ले चलो|जाओ|जाना|चलो|देख|उघडा|दाखवा|बघ|ತೆರೆ|ತೋರಿಸ|ಹೋಗ|ನೋಡು|ಟ್ಯಾಬ್|திற|காட்டு|பார்|తెరువ|చూపించు|చూడు|খোলো|দেখাও|দেখুন|ખોલો|બતાવો|જુઓ|തുറക്കൂ|കാണിക്കൂ|കാണൂ|ਖੋਲ੍ਹੋ|ਦਿਖਾਓ|ਵੇਖੋ|ଖୋଲ|ଦେଖାଅ|ଦେଖ|খোলক|দেখুৱাওক/i;
 
 export type NavResolution =
   | { status: "ok"; target: NavTarget }
@@ -337,7 +396,10 @@ export function parseNavigationWithRoleCheck(
   role: Role = "LEADER",
 ): NavResolution | null {
   const clean = normalizeText(text);
-  if (!NAV_VERB.test(clean)) return null;
+  const wordCount = clean.split(/\s+/).filter(Boolean).length;
+  const hasNavVerb = NAV_VERB.test(clean);
+  const shortDirectTab = wordCount > 0 && wordCount <= 4 && !isQuestion(clean);
+  if (!hasNavVerb && !shortDirectTab) return null;
 
   if (role !== "LEADER" && /\b(leader|team leader)\b|अध्यक्ष|लीडर|ನಾಯಕಿ/i.test(clean)) {
     return { status: "forbidden", labelKey: "nav.leader.dashboard", actionId: "open_dashboard" };
@@ -358,7 +420,12 @@ export function parseNavigationWithRoleCheck(
   if (matched) {
     return {
       status: "ok",
-      target: { actionId: matched.actionId, labelKey: matched.labelKey, path: matched.path },
+      target: {
+        actionId: matched.actionId,
+        labelKey: matched.labelKey,
+        path: matched.path,
+        highlightSelector: matched.highlightSelector,
+      },
     };
   }
 
@@ -373,7 +440,7 @@ export function parseNavigationWithRoleCheck(
     };
   }
 
-  return { status: "unclear" };
+  return hasNavVerb ? { status: "unclear" } : null;
 }
 
 /**

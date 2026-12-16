@@ -506,7 +506,7 @@ export function Sakhi({ labels, locale = "en" }: { labels: SakhiLabels; locale?:
         setOpen(false);
         window.setTimeout(() => {
           dispatchSakhiHighlight(hl);
-        }, 120);
+        }, 220);
       }
     });
   }
@@ -732,6 +732,20 @@ export function Sakhi({ labels, locale = "en" }: { labels: SakhiLabels; locale?:
                       <span aria-hidden="true">↦</span> {message.action.kind === "navigate" ? "" : "✓ "}
                       {message.action.label}
                     </span>
+                    {message.action.highlight ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const hl = message.action!.highlight!;
+                          if (message.action?.path) router.push(message.action.path);
+                          setOpen(false);
+                          window.setTimeout(() => dispatchSakhiHighlight(hl), 220);
+                        }}
+                        className="min-h-[30px] rounded-pill border border-amber-500 bg-amber-50 px-2 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
+                      >
+                        ✦ Highlight
+                      </button>
+                    ) : null}
                     {message.action.undo ? (
                       <button
                         type="button"

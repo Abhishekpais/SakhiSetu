@@ -138,7 +138,7 @@ describe("AI Agent QA Suite (30 cases)", () => {
   });
   it("20. resolves navigation intent 'Open payouts' for LEADER", () => {
     const nav = parseNavigationWithRoleCheck("Open payouts", "LEADER");
-    expect(nav).toEqual({ status: "ok", target: { actionId: "open_payouts", labelKey: "nav.leader.payouts", path: "/leader/payouts" } });
+    expect(nav).toMatchObject({ status: "ok", target: { actionId: "open_payouts", labelKey: "nav.leader.payouts", path: "/leader/payouts" } });
   });
 
   // 21-25: Multilingual & Voice Intent Tests

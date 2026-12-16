@@ -27,8 +27,10 @@ export function SakhiSpotlight() {
   const [active, setActive] = useState<{ label: string; rect: Rect } | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const selectorRef = useRef<string | null>(null);
+  const runIdRef = useRef(0);
 
   const clear = useCallback(() => {
+    runIdRef.current += 1;
     if (timerRef.current) {
       clearTimeout(timerRef.current);
       timerRef.current = null;
@@ -37,36 +39,54 @@ export function SakhiSpotlight() {
     setActive(null);
   }, []);
 
-  const measureSelector = useCallback((selector: string): Rect | null => {
-    const el = document.querySelector(selector);
-    if (!el) return null;
-    const r = el.getBoundingClientRect();
-    if (r.width <= 0 || r.height <= 0) return null;
-    return { top: r.top, left: r.left, width: r.width, height: r.height };
+  const findVisibleElement = useCallback((selectorList: string): Element | null => {
+    const selectors = selectorList
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    for (const sel of selectors) {
+      try {
+        const el = document.querySelector(sel);
+        if (!el) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) return el;
+      } catch {
+        // Ignore invalid selector segments
+      }
+    }
+    return null;
   }, []);
 
-  useEffect(() => {
-    let cancelled = false;
+  const measureSelector = useCallback(
+    (selectorList: string): Rect | null => {
+      const el = findVisibleElement(selectorList);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { top: r.top, left: r.left, width: r.width, height: r.height };
+    },
+    [findVisibleElement],
+  );
 
+  useEffect(() => {
     async function handleHighlight(e: Event) {
       const detail = (e as CustomEvent<SpotlightTarget>).detail;
       if (!detail?.selector) return;
 
-      cancelled = false;
+      const myRunId = ++runIdRef.current;
       selectorRef.current = detail.selector;
 
       let foundEl: Element | null = null;
       for (let i = 0; i < 30; i += 1) {
-        if (cancelled) return;
-        foundEl = document.querySelector(detail.selector);
+        if (runIdRef.current !== myRunId) return;
+        foundEl = findVisibleElement(detail.selector);
         if (foundEl) break;
-        await new Promise((r) => setTimeout(r, 150));
+        await new Promise((r) => setTimeout(r, 120));
       }
 
-      if (!foundEl || cancelled) return;
+      if (!foundEl || runIdRef.current !== myRunId) return;
       foundEl.scrollIntoView({ behavior: "smooth", block: "center" });
       await new Promise((r) => setTimeout(r, 220));
-      if (cancelled) return;
+      if (runIdRef.current !== myRunId) return;
 
       const rect = measureSelector(detail.selector);
       if (!rect) return;
@@ -74,7 +94,7 @@ export function SakhiSpotlight() {
       if (timerRef.current) clearTimeout(timerRef.current);
       setActive({ label: detail.label, rect });
       timerRef.current = setTimeout(() => {
-        setActive(null);
+        if (runIdRef.current === myRunId) setActive(null);
       }, 8000);
     }
 
@@ -87,58 +107,67 @@ export function SakhiSpotlight() {
     }
 
     const onClear = () => clear();
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") clear();
+    };
     window.addEventListener("sakhi:highlight", handleHighlight);
     window.addEventListener("sakhi:clear-highlight", onClear);
     window.addEventListener("scroll", handleReposition, true);
     window.addEventListener("resize", handleReposition);
+    window.addEventListener("keydown", onKeyDown);
 
     return () => {
-      cancelled = true;
+      runIdRef.current += 1;
       window.removeEventListener("sakhi:highlight", handleHighlight);
       window.removeEventListener("sakhi:clear-highlight", onClear);
       window.removeEventListener("scroll", handleReposition, true);
       window.removeEventListener("resize", handleReposition);
+      window.removeEventListener("keydown", onKeyDown);
     };
-  }, [clear, measureSelector]);
+  }, [clear, findVisibleElement, measureSelector]);
 
   if (!active) return null;
 
-  const pad = 6;
-  const top = Math.max(0, active.rect.top - pad);
-  const left = Math.max(0, active.rect.left - pad);
-  const width = active.rect.width + pad * 2;
-  const height = active.rect.height + pad * 2;
-  const tooltipTop = top > 92 ? top - 72 : top + height + 12;
+  const pad = 8;
+  const top = Math.max(4, active.rect.top - pad);
+  const left = Math.max(4, active.rect.left - pad);
+  const width = Math.min(active.rect.width + pad * 2, window.innerWidth - 8);
+  const height = Math.min(active.rect.height + pad * 2, window.innerHeight - 8);
+  const tooltipTop = top > 96 ? top - 82 : Math.min(window.innerHeight - 96, top + height + 12);
 
   return (
     <div
       role="dialog"
       aria-label={active.label}
       onClick={clear}
-      className="fixed inset-0 z-[60] cursor-pointer"
+      className="fixed inset-0 z-[70] cursor-pointer"
     >
-      {/* Dimmed backdrop with transparent spotlight cut-out via box-shadow */}
+      {/* Dimmed backdrop with glowing spotlight cut-out */}
       <div
-        className="pointer-events-none fixed rounded-[14px] border-[3px] border-amber-400 animate-pulse"
+        className="pointer-events-none fixed rounded-[16px] border-[3px] border-amber-400 transition-all duration-300 ease-out"
         style={{
           top,
           left,
           width,
           height,
-          boxShadow: "0 0 0 9999px rgba(15, 23, 42, 0.62)",
+          boxShadow: "0 0 0 5px rgba(251, 191, 36, 0.32), 0 0 0 9999px rgba(15, 23, 42, 0.58)",
         }}
       />
 
-      {/* Tooltip bubble */}
+      {/* Floating Sakhi pointer tooltip */}
       <div
-        className="pointer-events-none fixed z-[61] max-w-[280px] rounded-[12px] bg-teal px-3.5 py-2.5 text-white shadow-xl"
+        className="pointer-events-none fixed z-[71] max-w-[300px] rounded-[14px] border border-amber-300/60 bg-teal px-4 py-2.5 text-white shadow-2xl transition-all duration-300 ease-out"
         style={{
           top: tooltipTop,
-          left: Math.min(Math.max(12, left), Math.max(12, window.innerWidth - 292)),
+          left: Math.min(Math.max(12, left), Math.max(12, window.innerWidth - 312)),
         }}
       >
-        <p className="text-sm font-bold leading-snug">{active.label}</p>
-        <p className="mt-0.5 text-[11px] text-teal-100">Tap anywhere to dismiss</p>
+        <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-200">
+          <span aria-hidden="true">✦</span>
+          <span>Sakhi</span>
+        </div>
+        <p className="mt-0.5 text-sm font-bold leading-snug">{active.label}</p>
+        <p className="mt-1 text-[11px] text-teal-100/90">Tap anywhere to dismiss</p>
       </div>
     </div>
   );
