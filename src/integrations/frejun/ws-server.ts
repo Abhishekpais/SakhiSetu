@@ -453,14 +453,43 @@ export function attachIvrWebSocketServer(server: Server): WebSocketServer {
         console.log("[IVR WS DIGIT]", { callId, digit, outcome, orderId: ctx.orderId, callerPhone: ctx.callerPhone });
 
         try {
-          if (ctx.orderId && ctx.callerPhone) {
+          let resolvedOrderId = ctx.orderId;
+          if (!resolvedOrderId && ctx.callerPhone) {
+            const tail = ctx.callerPhone.replace(/\D/g, "").slice(-10);
+            const members = await db.member.findMany({
+              where: { active: true },
+              select: { id: true, shgId: true, phone: true },
+            });
+            const member = members.find((m) => m.phone.replace(/\D/g, "").slice(-10) === tail);
+            if (member) {
+              const openOrder = await db.order.findFirst({
+                where: {
+                  shgId: member.shgId,
+                  OR: [
+                    { vote: { status: "OPEN" } },
+                    { decisionVotes: { some: { status: "OPEN" } } },
+                  ],
+                },
+                orderBy: { createdAt: "desc" },
+                select: { id: true },
+              });
+              if (openOrder) resolvedOrderId = openOrder.id;
+            }
+          }
+          if (resolvedOrderId && ctx.callerPhone) {
             const saved = await saveIvrVote({
-              orderId: ctx.orderId,
+              orderId: resolvedOrderId,
               callerPhone: ctx.callerPhone,
               callId: callId ?? "unknown",
               digit,
             });
             console.log("[IVR WS VOTE_SAVED]", saved);
+          } else {
+            console.warn("[IVR WS VOTE_SKIPPED] missing orderId or callerPhone", {
+              callId,
+              orderId: resolvedOrderId,
+              callerPhone: ctx.callerPhone,
+            });
           }
           await writeAuditLog({ callId, digit, outcome, ctx });
           upsertIvrStatus({

@@ -54,6 +54,11 @@ export async function saveIvrVote(input: {
         id: true,
         shgId: true,
         vote: { select: { id: true, status: true, closesAt: true } },
+        decisionVotes: {
+          where: { status: "OPEN" },
+          orderBy: { opensAt: "desc" },
+          select: { id: true, status: true, closesAt: true, kind: true },
+        },
       },
     });
     if (!order) {
@@ -79,10 +84,10 @@ export async function saveIvrVote(input: {
     let ballotRecorded = false;
     let memberName: string | undefined;
 
-    if (order.vote && order.vote.status === "OPEN") {
-      if (order.vote.closesAt && order.vote.closesAt.getTime() < Date.now()) {
-        throw new Error("VOTE_EXPIRED");
-      }
+    const openDecisionVote = order.decisionVotes?.[0] ?? null;
+    const hasOpenOrderVote = Boolean(order.vote && order.vote.status === "OPEN");
+
+    if (hasOpenOrderVote || openDecisionVote) {
       const tail = phoneTail10(callerPhone);
       const members = await tx.member.findMany({
         where: { shgId: order.shgId, active: true },
@@ -91,17 +96,48 @@ export async function saveIvrVote(input: {
       const matched = members.find(
         (m) => m.phone === callerPhone || (tail.length === 10 && phoneTail10(m.phone) === tail),
       );
-      if (matched) {
-        const existingBallot = await tx.ballot.findUnique({
-          where: { voteId_memberId: { voteId: order.vote.id, memberId: matched.id } },
-        });
-        if (!existingBallot) {
-          await tx.ballot.create({
-            data: { voteId: order.vote.id, memberId: matched.id, choice: answer },
-          });
-          ballotRecorded = true;
+
+      if (hasOpenOrderVote && order.vote) {
+        if (order.vote.closesAt && order.vote.closesAt.getTime() < Date.now()) {
+          throw new Error("VOTE_EXPIRED");
         }
-        memberName = matched.name;
+        if (matched) {
+          const existingBallot = await tx.ballot.findUnique({
+            where: { voteId_memberId: { voteId: order.vote.id, memberId: matched.id } },
+          });
+          if (!existingBallot) {
+            await tx.ballot.create({
+              data: { voteId: order.vote.id, memberId: matched.id, choice: answer },
+            });
+            ballotRecorded = true;
+          }
+          memberName = matched.name;
+        }
+      } else if (openDecisionVote) {
+        if (openDecisionVote.closesAt && openDecisionVote.closesAt.getTime() < Date.now()) {
+          throw new Error("VOTE_EXPIRED");
+        }
+        if (matched) {
+          const existingDecisionBallot = await tx.orderDecisionBallot.findUnique({
+            where: {
+              voteId_memberId: {
+                voteId: openDecisionVote.id,
+                memberId: matched.id,
+              },
+            },
+          });
+          if (!existingDecisionBallot) {
+            await tx.orderDecisionBallot.create({
+              data: {
+                voteId: openDecisionVote.id,
+                memberId: matched.id,
+                choice: answer,
+              },
+            });
+            ballotRecorded = true;
+          }
+          memberName = matched.name;
+        }
       }
     }
 
